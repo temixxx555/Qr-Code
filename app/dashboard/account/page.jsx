@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { Globe2, LogOut, ShieldCheck, UserRound } from "lucide-react";
 import api from "@/lib/axios";
 
 export default function AccountPage() {
@@ -15,12 +15,43 @@ export default function AccountPage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [domainSettings, setDomainSettings] = useState(null);
+  const [domainInput, setDomainInput] = useState("");
   useEffect(() => {
     api
       .get("/auth/me")
       .then(({ data }) => setUser(data.user))
       .catch(() => setError("Could not load your account."));
+    api
+      .get("/account/domain")
+      .then(({ data }) => {
+        setDomainSettings(data);
+        setDomainInput(data.domain || "");
+      })
+      .catch(() => {});
   }, []);
+  const updateDomain = async (action) => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const { data } = await api.post("/account/domain", {
+        action,
+        ...(action === "connect" ? { domain: domainInput } : {}),
+      });
+      const latest = await api.get("/account/domain");
+      setDomainSettings(latest.data);
+      setDomainInput(latest.data.domain || "");
+      setMessage(data.message);
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.message ||
+          "Could not update your custom domain. Please try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
   const logout = async () => {
     try {
       await api.post("/auth/logout");
@@ -151,6 +182,100 @@ export default function AccountPage() {
               </p>
             )}
             <div className='mt-6 space-y-6 border-t pt-6'>
+              <section className='rounded-xl border border-slate-200 p-4 sm:p-5'>
+                <div className='flex items-start gap-3'>
+                  <Globe2 className='mt-0.5 text-emerald-600' size={20} />
+                  <div className='min-w-0 flex-1'>
+                    <h3 className='font-semibold text-slate-900'>Custom QR domain</h3>
+                    <p className='mt-1 text-sm leading-6 text-slate-600'>
+                      Connect a domain you own so QR links use your brand, for example scan.yourstore.com/r/abc123.
+                      You must first add the domain to the hosting project that runs SmartQR.
+                    </p>
+                  </div>
+                </div>
+                {!domainSettings ? (
+                  <p className='mt-4 text-sm text-slate-500'>Loading domain settings…</p>
+                ) : !domainSettings.domain ? (
+                  <form
+                    className='mt-4 flex flex-col gap-3 sm:flex-row'
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      updateDomain("connect");
+                    }}
+                  >
+                    <input
+                      aria-label='Custom domain'
+                      type='text'
+                      autoComplete='url'
+                      placeholder='scan.yourstore.com'
+                      value={domainInput}
+                      onChange={(event) => setDomainInput(event.target.value)}
+                      className='h-11 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-sm'
+                    />
+                    <button
+                      type='submit'
+                      disabled={busy || !domainInput.trim()}
+                      className='rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60'
+                    >
+                      {busy ? "Saving…" : "Connect domain"}
+                    </button>
+                  </form>
+                ) : (
+                  <div className='mt-4 space-y-4'>
+                    <p className='text-sm font-medium text-slate-900'>
+                      {domainSettings.domain}{" "}
+                      <span className={domainSettings.verified ? "text-emerald-700" : "text-amber-700"}>
+                        {domainSettings.verified ? "· Verified" : "· Awaiting verification"}
+                      </span>
+                    </p>
+                    {!domainSettings.verified && (
+                      <div className='space-y-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700'>
+                        <p>Add these DNS records with your domain provider:</p>
+                        {domainSettings.target && (
+                          <div>
+                            <p className='font-medium'>CNAME (routes scans to SmartQR)</p>
+                            <p className='break-all text-slate-600'>Name: {domainSettings.domain} · Target: {domainSettings.target}</p>
+                          </div>
+                        )}
+                        {!domainSettings.target && (
+                          <p className='rounded-md border border-amber-200 bg-amber-50 p-2 text-amber-800'>
+                            SmartQR has not configured a DNS routing target yet. Contact support before adding this domain.
+                          </p>
+                        )}
+                        <div>
+                          <p className='font-medium'>TXT (proves you own the domain)</p>
+                          {domainSettings.verificationHost && (
+                            <p className='break-all text-slate-600'>Host/Name: {domainSettings.verificationHost.host} (DNS zone: {domainSettings.verificationHost.zone})</p>
+                          )}
+                          <p className='break-all text-slate-600'>Full record name: {domainSettings.verificationName}</p>
+                          <p className='break-all text-slate-600'>Value: {domainSettings.verificationToken}</p>
+                        </div>
+                        <p className='text-xs leading-5 text-slate-500'>Use a subdomain such as scan.yourstore.com. If your DNS dashboard already shows the DNS zone, enter only the Host/Name value above; it will append the zone automatically. Your hosting provider must accept the domain and issue its HTTPS certificate before scans can load.</p>
+                      </div>
+                    )}
+                    <div className='flex flex-wrap gap-2'>
+                      {!domainSettings.verified && domainSettings.target && (
+                        <button
+                          type='button'
+                          disabled={busy}
+                          onClick={() => updateDomain("verify")}
+                          className='rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60'
+                        >
+                          {busy ? "Checking…" : "Verify domain"}
+                        </button>
+                      )}
+                      <button
+                        type='button'
+                        disabled={busy}
+                        onClick={() => updateDomain("disconnect")}
+                        className='rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 disabled:opacity-60'
+                      >
+                        Disconnect
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
               <form onSubmit={changePassword}>
                 <p className='text-sm font-semibold text-slate-900'>
                   {user.hasPassword ? "Change password" : "Set a password"}

@@ -66,10 +66,24 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+
+    customDomain: {
+      type: String,
+      default: null,
+      lowercase: true,
+      trim: true,
+    },
+    customDomainToken: { type: String, default: null, select: false },
+    customDomainVerifiedAt: { type: Date, default: null },
   },
   {
     timestamps: true,
   },
+);
+
+userSchema.index(
+  { customDomain: 1 },
+  { unique: true, partialFilterExpression: { customDomain: { $type: "string" } } },
 );
 
 // const User = mongoose.models.User || mongoose.model("User", userSchema);

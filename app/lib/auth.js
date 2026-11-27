@@ -21,8 +21,17 @@ export async function getAuthenticatedUser() {
     )
       return null;
     await connectDB();
-    const user = await User.findById(decoded.userId).select("suspended").lean();
-    return user ? { ...decoded, suspended: Boolean(user.suspended) } : null;
+    const user = await User.findById(decoded.userId)
+      .select("suspended customDomain customDomainVerifiedAt")
+      .lean();
+    return user
+      ? {
+          ...decoded,
+          suspended: Boolean(user.suspended),
+          customDomain: user.customDomain || "",
+          customDomainVerifiedAt: user.customDomainVerifiedAt || null,
+        }
+      : null;
   } catch (error) {
     return null;
   }

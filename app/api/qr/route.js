@@ -4,6 +4,7 @@ import QRCode from "@/app/models/QrCode";
 import { connectDB } from "@/app/lib/mongodb";
 import { getAuthenticatedUser } from "@/app/lib/auth";
 import { applyQrBody, serializeQr, publicOrigin } from "@/app/lib/qr-service";
+import { customDomainOrigin } from "@/app/lib/custom-domain";
 export async function GET() {
   try {
     const user = await getAuthenticatedUser();
@@ -20,7 +21,12 @@ export async function GET() {
       .lean();
     return Response.json({
       success: true,
-      qrCodes: codes.map((q) => serializeQr(q)),
+      qrCodes: codes.map((q) =>
+        serializeQr(
+          q,
+          customDomainOrigin(user.customDomain, user.customDomainVerifiedAt),
+        ),
+      ),
     });
   } catch {
     return Response.json(
@@ -51,7 +57,11 @@ export async function POST(request) {
     //   const gate = await premiumGate(user.userId);
     //   if (gate) return gate;
     // }
-    const origin = publicOrigin(request);
+    const customOrigin = customDomainOrigin(
+      user.customDomain,
+      user.customDomainVerifiedAt,
+    );
+    const origin = customOrigin || publicOrigin(request);
     await connectDB();
     const qr = new QRCode({
       userId: user.userId,
@@ -61,7 +71,7 @@ export async function POST(request) {
     await applyQrBody(qr, body, user.userId);
     await qr.save();
     return Response.json(
-      { success: true, qrCode: serializeQr(qr) },
+      { success: true, qrCode: serializeQr(qr, customOrigin) },
       { status: 201 },
     );
   } catch (e) {

@@ -32,7 +32,7 @@ function currentOrigin() {
     return "";
   }
 }
-export function serializeQr(doc) {
+export function serializeQr(doc, customOrigin = "") {
   const qr = doc.toObject ? doc.toObject() : { ...doc };
   qr.content = { ...qr.content };
   if (qr.type !== "wifi") delete qr.content.password;
@@ -40,7 +40,10 @@ export function serializeQr(doc) {
   return {
     ...qr,
     id: String(qr._id),
-    qrUrl: (currentOrigin() || qr.publicOrigin || "") + "/q/" + qr.shortCode,
+    qrUrl:
+      (customOrigin || currentOrigin() || qr.publicOrigin || "") +
+      (customOrigin ? "/r/" : "/q/") +
+      qr.shortCode,
   };
 }
 export async function applyQrBody(qr, body, userId) {

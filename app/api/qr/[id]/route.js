@@ -6,6 +6,7 @@ import ScanVisitor from "@/app/models/ScanVisitor";
 import { connectDB } from "@/app/lib/mongodb";
 import { getAuthenticatedUser } from "@/app/lib/auth";
 import { applyQrBody, serializeQr } from "@/app/lib/qr-service";
+import { customDomainOrigin } from "@/app/lib/custom-domain";
 async function owned(id) {
   const user = await getAuthenticatedUser();
   if (!user)
@@ -40,8 +41,14 @@ async function owned(id) {
 }
 export async function GET(request, { params }) {
   try {
-    const { qr, error } = await owned((await params).id);
-    return error || Response.json({ success: true, qrCode: serializeQr(qr) });
+    const { qr, user, error } = await owned((await params).id);
+    return error || Response.json({
+      success: true,
+      qrCode: serializeQr(
+        qr,
+        customDomainOrigin(user.customDomain, user.customDomainVerifiedAt),
+      ),
+    });
   } catch {
     return Response.json({ message: "Could not load QR." }, { status: 500 });
   }
@@ -57,7 +64,13 @@ export async function PATCH(request, { params }) {
     }
     await applyQrBody(qr, body, user.userId);
     await qr.save();
-    return Response.json({ success: true, qrCode: serializeQr(qr) });
+    return Response.json({
+      success: true,
+      qrCode: serializeQr(
+        qr,
+        customDomainOrigin(user.customDomain, user.customDomainVerifiedAt),
+      ),
+    });
   } catch (e) {
     return Response.json(
       { message: e.message || "Could not update QR." },

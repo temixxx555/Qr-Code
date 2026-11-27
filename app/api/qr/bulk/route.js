@@ -6,6 +6,7 @@ import { getAuthenticatedUser } from "@/app/lib/auth";
 import { allowAttempt } from "@/app/lib/rate-limit";
 import { applyQrBody, serializeQr, publicOrigin } from "@/app/lib/qr-service";
 import { BULK_TYPES, BULK_LIMIT } from "@/lib/bulk-qr";
+import { customDomainOrigin } from "@/app/lib/custom-domain";
 
 // Creates up to BULK_LIMIT codes of one type. Each row is validated and saved
 // on its own, so one bad row doesn't block the rest.
@@ -41,7 +42,11 @@ export async function POST(request) {
         { message: `Send between 1 and ${BULK_LIMIT} rows.` },
         { status: 400 },
       );
-    const origin = publicOrigin(request);
+    const customOrigin = customDomainOrigin(
+      user.customDomain,
+      user.customDomainVerifiedAt,
+    );
+    const origin = customOrigin || publicOrigin(request);
     const results = [];
     for (const row of rows) {
       try {
@@ -56,7 +61,7 @@ export async function POST(request) {
           user.userId,
         );
         await qr.save();
-        results.push({ ok: true, qrCode: serializeQr(qr) });
+        results.push({ ok: true, qrCode: serializeQr(qr, customOrigin) });
       } catch (e) {
         results.push({
           ok: false,

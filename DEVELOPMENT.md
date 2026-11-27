@@ -37,6 +37,14 @@ Never expose these as `NEXT_PUBLIC_*` values.
   Required for creation/uploads in production. `NEXT_PUBLIC_APP_URL` is supported
   as a fallback. Development defaults to the request origin. A localhost QR cannot
   be opened from a different phone; use a reachable development origin to test it.
+- `QR_DOMAIN_TARGET`: optional DNS CNAME destination shown in account settings
+  when a customer connects a custom scan domain. Configure each customer domain
+  with the hosting provider (and HTTPS) before they verify it in SmartQR. The
+  account flow verifies a `_smartqr-verification` TXT record. Once verified,
+  newly created QR links use `https://{customer-domain}/r/{shortCode}`. Existing
+  QR links saved in print files cannot be changed; download/print them again to
+  put the customer domain in the QR itself. Disconnecting a domain can break
+  printed codes that contain it, so keep the domain attached and DNS active.
 - `UPLOAD_DIR`: absolute path on a persistent disk. Required for production uploads.
   Development uses ignored `.uploads/`. Do not use an ephemeral serverless disk.
   Replace `app/lib/storage.js` with an object-storage adapter for such deployments.

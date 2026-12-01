@@ -18,6 +18,7 @@ import {
   ListOrdered,
   Salad,
   Car,
+  Type,
 } from "lucide-react";
 import { FaFacebook, FaInstagram } from "react-icons/fa";
 export const qrTypes = [
@@ -36,6 +37,23 @@ export const qrTypes = [
       subline: "Your all-in-one QR platform",
       body: "Create, customize, and track QR codes for your website and campaigns.",
       footer: "Visit Website",
+    },
+  },
+
+  {
+    id: "text",
+    label: "Text",
+    icon: Type,
+    title: "Text",
+    description: "Share a title and your own message on a simple QR page.",
+    color: "#20c75a",
+    mockupBg: "#334155",
+    mockup: {
+      type: "text",
+      headline: "A note for you",
+      subline: "A simple message",
+      body: "Write and share your own message with one scan.",
+      footer: "Read Message",
     },
   },
 

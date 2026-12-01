@@ -29,9 +29,14 @@ export default function VCardPreview({ content: c }) {
     .filter(Boolean)
     .join(", ");
 
-  const phone = c.phone
-    ? String(c.phone).replace(/[^+\d]/g, "")
-    : "";
+  const phones = [
+    { number: c.phone, label: "Phone", action: "Call" },
+    {
+      number: c.secondaryPhone,
+      label: "Second phone",
+      action: "Call 2",
+    },
+  ].filter(({ number }) => number);
 
   const links = Array.isArray(c.links) ? c.links : [];
 
@@ -110,21 +115,22 @@ export default function VCardPreview({ content: c }) {
               )}
 
               {/* PRIMARY CONTACT ACTIONS */}
-              {(c.phone || c.email) && (
+              {(phones.length > 0 || c.email) && (
                 <div className="mt-6 grid grid-cols-2 gap-2.5">
-                  {c.phone && (
+                  {phones.map(({ number, action }, index) => (
                     <a
-                      href={`tel:${phone}`}
-                      className="group flex min-h-[48px] items-center justify-center gap-2 rounded-[14px] bg-[#22c55e] px-3 text-[13px] font-semibold text-white shadow-[0_8px_20px_-10px_rgba(34,197,94,0.65)] transition hover:bg-[#16a34a] active:scale-[0.98]"
+                      key={action}
+                      href={`tel:${String(number).replace(/[^+\d]/g, "")}`}
+                      className={`group flex min-h-[48px] items-center justify-center gap-2 rounded-[14px] px-3 text-[13px] font-semibold transition active:scale-[0.98] ${index === 0 ? "bg-[#22c55e] text-white shadow-[0_8px_20px_-10px_rgba(34,197,94,0.65)] hover:bg-[#16a34a]" : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
                     >
                       <Phone
                         className="h-4 w-4"
                         strokeWidth={2}
                       />
 
-                      Call
+                      {action}
                     </a>
-                  )}
+                  ))}
 
                   {c.email && (
                     <a
@@ -143,14 +149,15 @@ export default function VCardPreview({ content: c }) {
               )}
 
               {/* DETAILS */}
-              {(c.phone ||
+              {(phones.length > 0 ||
                 c.email ||
                 c.websiteUrl ||
                 address) && (
                 <div className="mt-6 overflow-hidden rounded-[18px] border border-slate-100 bg-slate-50/70">
-                  {c.phone && (
+                  {phones.map(({ number, label }) => (
                     <a
-                      href={`tel:${phone}`}
+                      key={label}
+                      href={`tel:${String(number).replace(/[^+\d]/g, "")}`}
                       className="flex min-w-0 items-center gap-3 border-b border-slate-100 px-4 py-3.5 transition hover:bg-white"
                     >
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-600 shadow-sm ring-1 ring-slate-100">
@@ -159,15 +166,15 @@ export default function VCardPreview({ content: c }) {
 
                       <div className="min-w-0 flex-1">
                         <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                          Phone
+                          {label}
                         </p>
 
                         <p className="mt-0.5 truncate text-[13px] font-medium text-slate-700">
-                          {c.phone}
+                          {number}
                         </p>
                       </div>
                     </a>
-                  )}
+                  ))}
 
                   {c.email && (
                     <a

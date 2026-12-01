@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useCallback } from "react";
 import Link from "next/link";
+import { Download } from "lucide-react";
 
 import api from "@/lib/axios";
 import QrGraphic from "@/components/Qr/QrGraphic";
@@ -9,7 +10,7 @@ import FolderManager from "@/components/Qr/FolderManager";
 
 import { QR_TYPES, typeLabel, wifiPayload } from "@/lib/qr-content";
 
-import { downloadQr } from "@/lib/download-qr";
+import { downloadQr, downloadQrFolder } from "@/lib/download-qr";
 
 const ITEMS_PER_PAGE = 12;
 
@@ -206,6 +207,14 @@ export default function Page() {
     });
   }, [codes, status, type, folder, query, sort]);
 
+  const folderCodes = useMemo(
+    () =>
+      folder && folder !== "all"
+        ? codes.filter((code) => String(code.folderId || "") === folder)
+        : [],
+    [codes, folder],
+  );
+
   /* -------------------------------------------------------
      PAGINATION
   ------------------------------------------------------- */
@@ -271,6 +280,27 @@ export default function Page() {
     setCodes((previous) =>
       previous.map((qr) => (qr._id === c._id ? data.qrCode : qr)),
     );
+  }
+
+  async function downloadFolder() {
+    const selectedFolder = folders.find(
+      (item) => String(item._id) === folder,
+    );
+    if (!selectedFolder || !folderCodes.length || busy) return;
+
+    try {
+      setBusy("folder-download");
+      setError("");
+      await downloadQrFolder({
+        codes: folderCodes,
+        folderName: selectedFolder.name,
+        dataFor,
+      });
+    } catch (err) {
+      setError(err?.message || "Could not download this folder.");
+    } finally {
+      setBusy("");
+    }
   }
 
   /* -------------------------------------------------------
@@ -411,6 +441,27 @@ export default function Page() {
           <option value='name'>Name</option>
         </select>
       </div>
+
+      {folder && folder !== "all" && (
+        <div className='flex flex-col gap-3 rounded-xl border border-emerald-100 bg-emerald-50/60 p-4 sm:flex-row sm:items-center sm:justify-between'>
+          <p className='text-sm text-slate-700'>
+            <span className='font-semibold'>
+              {folders.find((item) => String(item._id) === folder)?.name ||
+                "Selected folder"}
+            </span>{" "}
+            · {folderCodes.length} QR code{folderCodes.length === 1 ? "" : "s"}
+          </p>
+          <button
+            type='button'
+            disabled={!!busy || !folderCodes.length}
+            onClick={downloadFolder}
+            className='inline-flex items-center justify-center gap-2 rounded-xl bg-[#20c75a] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1bb34f] disabled:cursor-not-allowed disabled:opacity-50'
+          >
+            <Download size={16} />
+            {busy === "folder-download" ? "Preparing ZIP…" : "Download folder ZIP"}
+          </button>
+        </div>
+      )}
 
       {/* ERROR */}
 

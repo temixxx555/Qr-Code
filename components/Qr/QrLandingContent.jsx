@@ -1,4 +1,5 @@
 import website from "./types/website/websitePreview";
+import text from "./types/text/textPreview";
 import pdf from "./types/pdf/pdfPreview";
 import links from "./types/links/linksPreview";
 import vcard from "./types/vcard/vcardPreview";
@@ -22,6 +23,7 @@ import nutrition from "./types/nutrition/nutritionPreview";
 import autoshop from "./types/autoshop/autoshopPreview";
 const registry = {
   website,
+  text,
   pdf,
   links,
   vcard,

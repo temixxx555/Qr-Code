@@ -1,5 +1,6 @@
 export const fixtures = {
   website: { websiteUrl: "https://example.com/first" },
+  text: { title: "A note", text: "Thanks for visiting." },
   pdf: { url: "https://example.com/file.pdf", title: "Document" },
   links: {
     title: "Links",

@@ -69,6 +69,7 @@ export default function Form({ value = {}, onChange }) {
           onChange={onChange}
           fields={[
             ["phone", "Phone", "tel"],
+            ["secondaryPhone", "Second phone (optional)", "tel"],
             ["email", "Email", "email"],
             ["websiteUrl", "Website", "url"],
           ]}

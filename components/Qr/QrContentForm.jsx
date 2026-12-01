@@ -1,5 +1,6 @@
 "use client";
 import website from "./types/website/websiteForm";
+import text from "./types/text/textForm";
 import pdf from "./types/pdf/pdfForm";
 import links from "./types/links/linksForm";
 import vcard from "./types/vcard/vcardForm";
@@ -23,6 +24,7 @@ import nutrition from "./types/nutrition/nutritionForm";
 import autoshop from "./types/autoshop/autoshopForm";
 const registry = {
   website,
+  text,
   pdf,
   links,
   vcard,

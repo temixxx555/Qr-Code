@@ -61,6 +61,18 @@ export const Subscription = model(
     [{ mode: 1, providerCode: 1 }, { sparse: true }],
   ],
 );
+export const SubscriptionReminder = model(
+  "BillingSubscriptionReminder",
+  {
+    key: { type: String, required: true, unique: true },
+    subscriptionId: id,
+    mode,
+    periodEnd: { type: Date, required: true },
+    daysLeft: { type: Number, required: true },
+    status: { type: String, enum: ["pending", "sent"], default: "pending" },
+    sentAt: Date,
+  },
+);
 export const Order = model(
   "BillingOrder",
   {

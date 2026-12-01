@@ -31,7 +31,7 @@ export async function POST(request) {
         { message: "Too many bulk uploads. Please wait before trying again." },
         { status: 429 },
       );
-    const { type, folderId, rows } = await request.json();
+    const { type, folderId, design, rows } = await request.json();
     if (!BULK_TYPES.includes(type))
       return Response.json(
         { message: "This QR type can't be created in bulk." },
@@ -57,7 +57,7 @@ export async function POST(request) {
         });
         await applyQrBody(
           qr,
-          { name: row?.name, type, content: row?.content, folderId },
+          { name: row?.name, type, content: row?.content, folderId, design },
           user.userId,
         );
         await qr.save();

@@ -7,6 +7,8 @@ import { Download, Upload, CheckCircle2, AlertCircle } from "lucide-react";
 
 import api from "@/lib/axios";
 import { typeLabel } from "@/lib/qr-content";
+import QrDesignForm from "@/components/Qr/QrDesignForm";
+import { storedDesign } from "@/lib/qr-design";
 import {
   BULK_TYPES,
   BULK_COLUMNS,
@@ -23,6 +25,7 @@ export default function Page() {
   const [type, setType] = useState("website");
   const [folders, setFolders] = useState([]);
   const [folderId, setFolderId] = useState("");
+  const [design, setDesign] = useState({});
   const [fileName, setFileName] = useState("");
   const [parsed, setParsed] = useState(null);
   const [results, setResults] = useState(null);
@@ -73,6 +76,7 @@ export default function Page() {
       const { data } = await api.post("/qr/bulk", {
         type,
         folderId: folderId || null,
+        design: storedDesign(design),
         rows: valid.map(({ name, content }) => ({ name, content })),
       });
       const created = data.results.filter((r) => r.ok).length;
@@ -93,8 +97,8 @@ export default function Page() {
           <p className='text-sm font-medium text-emerald-600'>Your workspace</p>
           <h1 className='text-2xl font-bold sm:text-3xl'>Bulk create QR codes</h1>
           <p className='mt-1 text-sm text-slate-500'>
-            Upload a CSV and create up to {BULK_LIMIT} QR codes of one type at
-            once. You can restyle each one afterwards.
+            Upload a CSV and create up to {BULK_LIMIT} QR codes with the same
+            type and design.
           </p>
         </div>
         <Link
@@ -168,7 +172,21 @@ export default function Page() {
       </section>
 
       <section className={card}>
-        <h2 className='text-base font-semibold'>2. Upload your CSV</h2>
+        <h2 className='text-base font-semibold'>2. Choose the QR design</h2>
+        <p className='mt-1 text-sm text-slate-500'>
+          The selected design will be applied to every QR code in this upload.
+        </p>
+        <div className='mt-5'>
+          <QrDesignForm
+            url='https://smartqr.ng'
+            value={design}
+            onChange={setDesign}
+          />
+        </div>
+      </section>
+
+      <section className={card}>
+        <h2 className='text-base font-semibold'>3. Upload your CSV</h2>
         <label className='mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/60 px-4 py-8 text-center transition hover:border-emerald-400'>
           <Upload className='text-emerald-600' />
           <span className='text-sm font-semibold text-slate-700'>

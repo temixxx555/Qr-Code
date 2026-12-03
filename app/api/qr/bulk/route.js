@@ -1,12 +1,131 @@
 import crypto from "node:crypto";
+import mongoose from "mongoose";
 import { premiumGate } from "@/app/lib/billing/access";
 import QRCode from "@/app/models/QrCode";
+import Folder from "@/app/models/Folder";
+import Scan from "@/app/models/Scan";
+import ScanVisitor from "@/app/models/ScanVisitor";
 import { connectDB } from "@/app/lib/mongodb";
 import { getAuthenticatedUser } from "@/app/lib/auth";
 import { allowAttempt } from "@/app/lib/rate-limit";
 import { applyQrBody, serializeQr, publicOrigin } from "@/app/lib/qr-service";
 import { BULK_TYPES, BULK_LIMIT } from "@/lib/bulk-qr";
 import { customDomainOrigin } from "@/app/lib/custom-domain";
+
+async function actionContext() {
+  const user = await getAuthenticatedUser();
+  if (!user)
+    return {
+      response: Response.json(
+        { message: "Authentication required" },
+        { status: 401 },
+      ),
+    };
+  if (user.suspended)
+    return {
+      response: Response.json(
+        { message: "This account is suspended. Contact support." },
+        { status: 403 },
+      ),
+    };
+  await connectDB();
+  const gate = await premiumGate(user.userId);
+  return gate ? { response: gate } : { user };
+}
+
+function validIds(ids) {
+  return (
+    Array.isArray(ids) &&
+    ids.length > 0 &&
+    ids.length <= 1000 &&
+    ids.every(
+      (id) => typeof id === "string" && mongoose.isValidObjectId(id),
+    ) &&
+    new Set(ids).size === ids.length
+  );
+}
+
+export async function PATCH(request) {
+  try {
+    const { user, response } = await actionContext();
+    if (response) return response;
+    const { ids, folderId: destination } = await request.json();
+    if (!validIds(ids))
+      return Response.json(
+        { message: "Select between 1 and 1,000 unique QR codes." },
+        { status: 400 },
+      );
+
+    const folderId = destination || null;
+    if (
+      folderId &&
+      (typeof folderId !== "string" ||
+        !mongoose.isValidObjectId(folderId) ||
+        !(await Folder.exists({ _id: folderId, userId: user.userId })))
+    )
+      return Response.json({ message: "Folder not found." }, { status: 404 });
+
+    const ownedCount = await QRCode.countDocuments({
+      _id: { $in: ids },
+      userId: user.userId,
+    });
+    if (ownedCount !== ids.length)
+      return Response.json(
+        { message: "One or more selected QR codes were not found." },
+        { status: 404 },
+      );
+
+    await QRCode.updateMany(
+      { _id: { $in: ids }, userId: user.userId },
+      { $set: { folderId } },
+    );
+    return Response.json({ success: true, movedCount: ids.length, folderId });
+  } catch (error) {
+    return Response.json(
+      { message: error.message || "Could not move selected QR codes." },
+      { status: 400 },
+    );
+  }
+}
+
+export async function DELETE(request) {
+  try {
+    const { user, response } = await actionContext();
+    if (response) return response;
+    const { ids } = await request.json();
+    if (!validIds(ids))
+      return Response.json(
+        { message: "Select between 1 and 1,000 unique QR codes." },
+        { status: 400 },
+      );
+
+    const ownedCodes = await QRCode.find({
+      _id: { $in: ids },
+      userId: user.userId,
+    })
+      .select("_id")
+      .lean();
+    if (ownedCodes.length !== ids.length)
+      return Response.json(
+        { message: "One or more selected QR codes were not found." },
+        { status: 404 },
+      );
+
+    const ownedIds = ownedCodes.map((code) => code._id);
+    await Scan.deleteMany({ qrCodeId: { $in: ownedIds } });
+    await ScanVisitor.deleteMany({ qrCodeId: { $in: ownedIds } });
+    const deleted = await QRCode.deleteMany({
+      _id: { $in: ownedIds },
+      userId: user.userId,
+    });
+    return Response.json({ success: true, deletedCount: deleted.deletedCount });
+  } catch (error) {
+    return Response.json(
+      { message: error.message || "Could not delete selected QR codes." },
+      { status: 400 },
+    );
+  }
+}
 
 // Creates up to BULK_LIMIT codes of one type. Each row is validated and saved
 // on its own, so one bad row doesn't block the rest.

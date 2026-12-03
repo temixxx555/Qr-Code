@@ -1,7 +1,12 @@
 "use client";
 import { useState } from "react";
 import api from "@/lib/axios";
-export default function FolderManager({ folders, onChange }) {
+export default function FolderManager({
+  folders,
+  codeCounts = {},
+  onChange,
+  onCodesDeleted,
+}) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -41,10 +46,40 @@ export default function FolderManager({ folders, onChange }) {
       {folders.map((f) => (
         <div
           key={f._id}
-          className="mt-3 flex items-center justify-between gap-2 text-sm"
+          className="mt-3 flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between"
         >
           <span>{f.name}</span>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              disabled={busy || !(codeCounts[f._id] || 0)}
+              className="action text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={async () => {
+                const count = codeCounts[f._id] || 0;
+                if (
+                  !window.confirm(
+                    `Permanently delete all ${count} QR code${count === 1 ? "" : "s"} in “${f.name}”? The folder will remain, but its printed QR codes will stop working.`,
+                  )
+                )
+                  return;
+                setBusy(true);
+                setError("");
+                try {
+                  await api.delete("/folders", {
+                    params: { id: f._id, contents: true },
+                  });
+                  onCodesDeleted?.(f._id);
+                } catch (e) {
+                  setError(
+                    e.response?.data?.message ||
+                      "Could not delete the QR codes in this folder.",
+                  );
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Delete contents ({codeCounts[f._id] || 0})
+            </button>
             <button
               disabled={busy}
               className="action"

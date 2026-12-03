@@ -1,6 +1,8 @@
 import Folder from "@/app/models/Folder";
 import { premiumGate } from "@/app/lib/billing/access";
 import QRCode from "@/app/models/QrCode";
+import Scan from "@/app/models/Scan";
+import ScanVisitor from "@/app/models/ScanVisitor";
 import { connectDB } from "@/app/lib/mongodb";
 import { getAuthenticatedUser } from "@/app/lib/auth";
 async function user() {
@@ -96,6 +98,30 @@ export async function DELETE(request) {
     const id = new URL(request.url).searchParams.get("id");
     const gate = await premiumGate(u.userId);
     if (gate) return gate;
+    if (new URL(request.url).searchParams.get("contents") === "true") {
+      const folder = await Folder.findOne({ _id: id, userId: u.userId });
+      if (!folder)
+        return Response.json({ message: "Folder not found." }, { status: 404 });
+      const codes = await QRCode.find({
+        folderId: folder._id,
+        userId: u.userId,
+      })
+        .select("_id")
+        .lean();
+      const ids = codes.map((code) => code._id);
+      if (ids.length) {
+        await Scan.deleteMany({ qrCodeId: { $in: ids } });
+        await ScanVisitor.deleteMany({ qrCodeId: { $in: ids } });
+      }
+      const deleted = await QRCode.deleteMany({
+        _id: { $in: ids },
+        userId: u.userId,
+      });
+      return Response.json({
+        success: true,
+        deletedCount: deleted.deletedCount,
+      });
+    }
     if (await QRCode.exists({ folderId: id, userId: u.userId }))
       throw new Error("Move the QR codes out before deleting this folder.");
     await Folder.deleteOne({ _id: id, userId: u.userId });

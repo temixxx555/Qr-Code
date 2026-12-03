@@ -73,6 +73,9 @@ export default function Page() {
   const [page, setPage] = useState(1);
 
   const [busy, setBusy] = useState("");
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [folderDestination, setFolderDestination] = useState("__choose__");
+  const [notice, setNotice] = useState("");
 
   /* -------------------------------------------------------
      LOAD QR CODES
@@ -160,6 +163,15 @@ export default function Page() {
     return map;
   }, [folders]);
 
+  const folderCounts = useMemo(() => {
+    const counts = {};
+    for (const code of codes) {
+      if (code.folderId)
+        counts[String(code.folderId)] = (counts[String(code.folderId)] || 0) + 1;
+    }
+    return counts;
+  }, [codes]);
+
   /* -------------------------------------------------------
      FILTER + SORT
   ------------------------------------------------------- */
@@ -214,6 +226,8 @@ export default function Page() {
         : [],
     [codes, folder],
   );
+  const allVisibleSelected =
+    visible.length > 0 && visible.every((code) => selectedIds.has(code._id));
 
   /* -------------------------------------------------------
      PAGINATION
@@ -303,6 +317,106 @@ export default function Page() {
     }
   }
 
+  function toggleVisibleSelection() {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (visible.every((code) => next.has(code._id)))
+        visible.forEach((code) => next.delete(code._id));
+      else
+        for (const code of visible) {
+          if (next.size >= 1000) break;
+          next.add(code._id);
+        }
+      return next;
+    });
+  }
+
+  function clearSelection() {
+    setSelectedIds(new Set());
+    setFolderDestination("__choose__");
+  }
+
+  async function moveSelected() {
+    if (
+      !selectedIds.size ||
+      selectedIds.size > 1000 ||
+      folderDestination === "__choose__" ||
+      busy
+    )
+      return;
+
+    const ids = [...selectedIds];
+    const destination =
+      folderDestination === "__unassigned__" ? null : folderDestination;
+    try {
+      setBusy("bulk-move");
+      setError("");
+      setNotice("");
+      await api.patch("/qr/bulk", { ids, folderId: destination });
+      const selected = new Set(ids);
+      setCodes((previous) =>
+        previous.map((code) =>
+          selected.has(code._id) ? { ...code, folderId: destination } : code,
+        ),
+      );
+      clearSelection();
+      setNotice(`Moved ${ids.length} QR code${ids.length === 1 ? "" : "s"}.`);
+    } catch (err) {
+      setError(
+        err.response?.data?.message || "Could not move the selected QR codes.",
+      );
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function deleteSelected() {
+    if (!selectedIds.size || selectedIds.size > 1000 || busy) return;
+    const ids = [...selectedIds];
+    if (
+      !window.confirm(
+        `Permanently delete ${ids.length} selected QR code${ids.length === 1 ? "" : "s"}? Printed QR codes will stop working.`,
+      )
+    )
+      return;
+
+    try {
+      setBusy("bulk-delete");
+      setError("");
+      setNotice("");
+      const { data } = await api.delete("/qr/bulk", { data: { ids } });
+      const selected = new Set(ids);
+      setCodes((previous) =>
+        previous.filter((code) => !selected.has(code._id)),
+      );
+      clearSelection();
+      setNotice(
+        `Deleted ${data.deletedCount} QR code${data.deletedCount === 1 ? "" : "s"}.`,
+      );
+    } catch (err) {
+      setError(
+        err.response?.data?.message || "Could not delete the selected QR codes.",
+      );
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function removeFolderCodes(folderId) {
+    const removed = new Set(
+      codes
+        .filter((code) => String(code.folderId || "") === String(folderId))
+        .map((code) => code._id),
+    );
+    setCodes((previous) =>
+      previous.filter((code) => String(code.folderId || "") !== String(folderId)),
+    );
+    setSelectedIds((previous) =>
+      new Set([...previous].filter((id) => !removed.has(id))),
+    );
+    setNotice("Deleted all QR codes in the folder.");
+  }
+
   /* -------------------------------------------------------
      FILTER CHANGE HELPER
   ------------------------------------------------------- */
@@ -350,7 +464,12 @@ export default function Page() {
       {/* FOLDER MANAGER */}
 
       <div className='relative min-w-0'>
-        <FolderManager folders={folders} onChange={setFolders} />
+        <FolderManager
+          folders={folders}
+          codeCounts={folderCounts}
+          onChange={setFolders}
+          onCodesDeleted={removeFolderCodes}
+        />
 
         {foldersLoading && (
           <p className='mt-2 text-xs text-slate-400'>Loading folders…</p>
@@ -442,6 +561,83 @@ export default function Page() {
         </select>
       </div>
 
+      <div className='flex flex-col gap-3 rounded-xl border bg-white p-4 sm:flex-row sm:items-center sm:justify-between'>
+        <label className='flex items-center gap-2 text-sm text-slate-700'>
+          <input
+            type='checkbox'
+            checked={allVisibleSelected}
+            disabled={!visible.length || !!busy}
+            onChange={toggleVisibleSelection}
+            className='h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500'
+          />
+          Select all {visible.length} filtered QR code{visible.length === 1 ? "" : "s"}
+        </label>
+        {selectedIds.size > 0 && (
+          <button
+            type='button'
+            onClick={clearSelection}
+            disabled={!!busy}
+            className='text-left text-sm font-semibold text-slate-500 hover:text-slate-800 disabled:opacity-50 sm:text-right'
+          >
+            Clear selection ({selectedIds.size})
+          </button>
+        )}
+      </div>
+
+      {selectedIds.size > 0 && (
+        <section className='flex flex-col gap-3 rounded-xl border border-emerald-100 bg-emerald-50/60 p-4 lg:flex-row lg:items-center lg:justify-between'>
+          <p className='text-sm font-semibold text-slate-800'>
+            {selectedIds.size} selected
+            {selectedIds.size > 1000 && (
+              <span className='ml-2 font-normal text-red-600'>
+                Select at most 1,000 for a bulk action.
+              </span>
+            )}
+          </p>
+          <div className='flex flex-col gap-2 sm:flex-row'>
+            <select
+              aria-label='Move selected QR codes to folder'
+              value={folderDestination}
+              onChange={(event) => setFolderDestination(event.target.value)}
+              disabled={!!busy || foldersLoading}
+              className='h-10 min-w-48 rounded-lg border bg-white px-3 text-sm disabled:opacity-50'
+            >
+              <option value='__choose__' disabled>
+                Choose destination folder
+              </option>
+              <option value='__unassigned__'>No folder</option>
+              {folders.map((item) => (
+                <option key={item._id} value={item._id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type='button'
+              onClick={moveSelected}
+              disabled={!!busy || selectedIds.size > 1000 || folderDestination === "__choose__"}
+              className='rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50'
+            >
+              {busy === "bulk-move" ? "Moving…" : "Move selected"}
+            </button>
+            <button
+              type='button'
+              onClick={deleteSelected}
+              disabled={!!busy || selectedIds.size > 1000}
+              className='rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50'
+            >
+              {busy === "bulk-delete" ? "Deleting…" : "Delete selected"}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {notice && (
+        <p role='status' className='rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800'>
+          {notice}
+        </p>
+      )}
+
       {folder && folder !== "all" && (
         <div className='flex flex-col gap-3 rounded-xl border border-emerald-100 bg-emerald-50/60 p-4 sm:flex-row sm:items-center sm:justify-between'>
           <p className='text-sm text-slate-700'>
@@ -506,6 +702,26 @@ export default function Page() {
                 {/* MAIN CONTENT */}
 
                 <div className='flex min-w-0 gap-3'>
+                  <label className='flex shrink-0 items-start pt-1'>
+                    <input
+                      type='checkbox'
+                      checked={selectedIds.has(c._id)}
+                      disabled={
+                        !!busy ||
+                        (!selectedIds.has(c._id) && selectedIds.size >= 1000)
+                      }
+                      aria-label={`Select ${c.name}`}
+                      onChange={() =>
+                        setSelectedIds((previous) => {
+                          const next = new Set(previous);
+                          if (next.has(c._id)) next.delete(c._id);
+                          else next.add(c._id);
+                          return next;
+                        })
+                      }
+                      className='h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500'
+                    />
+                  </label>
                   {/* QR */}
 
                   <div className='shrink-0 sm:hidden'>
@@ -703,6 +919,11 @@ export default function Page() {
                         setCodes((previous) =>
                           previous.filter((qr) => qr._id !== c._id),
                         );
+                        setSelectedIds((previous) => {
+                          const next = new Set(previous);
+                          next.delete(c._id);
+                          return next;
+                        });
                       });
                     }}
                   >

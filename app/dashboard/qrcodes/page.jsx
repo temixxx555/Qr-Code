@@ -824,21 +824,39 @@ export default function Page() {
 
                   {/* Download */}
 
-                  <button
-                    disabled={!!busy}
-                    className='action w-full justify-center disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto'
-                    onClick={() =>
-                      action(c, () =>
-                        downloadQr({
-                          data: dataFor(c),
-                          design: c.design,
-                          name: c.name,
-                        }),
-                      )
-                    }
-                  >
-                    Download PNG
-                  </button>
+                  <details className='relative w-full sm:w-auto'>
+                    <summary className='action w-full cursor-pointer list-none justify-center text-center sm:w-auto [&::-webkit-details-marker]:hidden'>
+                      Download QR
+                    </summary>
+                    <div className='absolute left-0 top-full z-20 mt-1 min-w-32 rounded-xl border border-slate-200 bg-white p-1 shadow-lg'>
+                      {[
+                        ["png", "PNG"],
+                        ["svg", "SVG"],
+                        ["pdf", "PDF"],
+                      ].map(([extension, label]) => (
+                        <button
+                          key={extension}
+                          type='button'
+                          disabled={!!busy}
+                          className='block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-emerald-50 disabled:opacity-50'
+                          onClick={async (event) => {
+                            const menu = event.currentTarget.closest("details");
+                            await action(c, () =>
+                              downloadQr({
+                                data: dataFor(c),
+                                design: c.design,
+                                name: c.name,
+                                extension,
+                              }),
+                            );
+                            if (menu) menu.open = false;
+                          }}
+                        >
+                          Download {label}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
 
                   {/* Pause / Activate */}
 

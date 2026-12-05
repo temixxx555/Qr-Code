@@ -48,6 +48,7 @@ export default function QrDownload({ qr, data, design }) {
           >
             <option value="png">PNG</option>
             <option value="svg">SVG</option>
+            <option value="pdf">PDF</option>
             <option value="jpg">JPG</option>
           </select>
         </label>
@@ -69,6 +70,11 @@ export default function QrDownload({ qr, data, design }) {
       {extension === "jpg" && (
         <p className="text-xs text-slate-500">
           JPG exports use a white background.
+        </p>
+      )}
+      {extension === "pdf" && (
+        <p className="text-xs text-slate-500">
+          PDF exports place the QR code on a white A4 page.
         </p>
       )}
       <button

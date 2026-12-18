@@ -97,7 +97,7 @@ export default function AdminDashboard() {
       active = false;
     };
   }, [load]);
-  
+
   const superadmin = overview?.role === "superadmin",
     finance = superadmin || overview?.role === "finance";
   function choose(value) {
@@ -120,10 +120,18 @@ export default function AdminDashboard() {
         action.action === "site-content"
           ? { ...action, content: siteContent }
           : action;
-      await api.post("/admin/billing", { ...payload, reason, password });
+      const { data: result } = await api.post("/admin/billing", {
+        ...payload,
+        reason,
+        password,
+      });
       setAction(null);
       setPassword("");
-      setMessage("Operation recorded. Review the updated status below.");
+      setMessage(
+        payload.action === "invoice"
+          ? `Invoice ${result.number} generated${result.emailSent ? " and emailed to the subscriber" : ", but the email could not be sent"}.`
+          : "Operation recorded. Review the updated status below.",
+      );
       await load();
     } catch (e) {
       setError(
@@ -161,24 +169,24 @@ export default function AdminDashboard() {
     URL.revokeObjectURL(url);
   }
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b bg-white px-6 py-5">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
+    <div className='min-h-screen bg-slate-50'>
+      <header className='border-b bg-white px-6 py-5'>
+        <div className='mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4'>
           <div>
-            <p className="text-xs font-semibold tracking-widest text-emerald-600">
+            <p className='text-xs font-semibold tracking-widest text-emerald-600'>
               SMART QR ADMINISTRATION
             </p>
-            <h1 className="mt-1 text-2xl font-bold">Business control centre</h1>
+            <h1 className='mt-1 text-2xl font-bold'>Business control centre</h1>
           </div>
-          <Link href="/dashboard/billing" className={secondary}>
+          <Link href='/dashboard/billing' className={secondary}>
             Back to my account
           </Link>
         </div>
       </header>
-      <div className="mx-auto grid max-w-7xl gap-6 p-4 sm:p-6 lg:grid-cols-[210px_1fr]">
+      <div className='mx-auto grid max-w-7xl gap-6 p-4 sm:p-6 lg:grid-cols-[210px_1fr]'>
         <nav
-          aria-label="Administration"
-          className="flex gap-2 overflow-auto lg:block"
+          aria-label='Administration'
+          className='flex gap-2 overflow-auto lg:block'
         >
           {sections
             .filter(
@@ -214,7 +222,7 @@ export default function AdminDashboard() {
               </button>
             ))}
         </nav>
-        <main className="min-w-0 space-y-5">
+        <main className='min-w-0 space-y-5'>
           {error && <Notice error>{error}</Notice>}
           {message && <Notice>{message}</Notice>}
           {overview?.mode === "test" && (
@@ -231,7 +239,7 @@ export default function AdminDashboard() {
               <>
                 {section === "overview" && (
                   <>
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    <div className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4'>
                       {[
                         ["Registered users", overview.metrics.users],
                         [
@@ -256,13 +264,13 @@ export default function AdminDashboard() {
                         ],
                       ].map(([label, value]) => (
                         <Card key={label}>
-                          <p className="text-xs text-slate-500">{label}</p>
-                          <p className="mt-3 text-2xl font-bold">{value}</p>
+                          <p className='text-xs text-slate-500'>{label}</p>
+                          <p className='mt-3 text-2xl font-bold'>{value}</p>
                         </Card>
                       ))}
                     </div>
-                    <Card title="How these totals work">
-                      <p className="text-sm leading-7 text-slate-500">
+                    <Card title='How these totals work'>
+                      <p className='text-sm leading-7 text-slate-500'>
                         Collected payments are verified successful charges
                         before processing fees; refunds are shown separately.
                         Recurring monthly value normalizes active, automatically
@@ -270,37 +278,37 @@ export default function AdminDashboard() {
                         excludes manual purchases, cancelled renewals,
                         complimentary access, and the other payment environment.
                         Referral commissions are separate from subscription
-                        revenue. Collected payments include VAT, which is
-                        also shown separately so you can remit it.
+                        revenue. Collected payments include VAT, which is also
+                        shown separately so you can remit it.
                       </p>
                     </Card>
                   </>
                 )}
                 {section === "settings" && policy && (
                   <>
-                    <Card title="VAT">
-                      <Field label="VAT rate added to plan prices (%)">
+                    <Card title='VAT'>
+                      <Field label='VAT rate added to plan prices (%)'>
                         <input
                           className={input}
-                          type="number"
-                          min="0"
-                          max="50"
-                          step="0.01"
+                          type='number'
+                          min='0'
+                          max='50'
+                          step='0.01'
                           value={vatBps / 100}
                           onChange={(e) =>
                             setVatBps(Math.round(Number(e.target.value) * 100))
                           }
                         />
                       </Field>
-                      <p className="mt-3 text-xs leading-6 text-slate-500">
+                      <p className='mt-3 text-xs leading-6 text-slate-500'>
                         Added at checkout on top of the plan price, after any
                         referral discount. Existing automatic renewals keep the
-                        VAT rate they were bought with. Save with the
-                        Review settings change button below.
+                        VAT rate they were bought with. Save with the Review
+                        settings change button below.
                       </p>
                     </Card>
-                    <Card title="Pricing, referrals & trial">
-                      <div className="grid gap-4 sm:grid-cols-2">
+                    <Card title='Pricing, referrals & trial'>
+                      <div className='grid gap-4 sm:grid-cols-2'>
                         {[
                           ["discountBps", "First payment discount (%)", 100],
                           ["commissionBps", "Commission (%)", 100],
@@ -315,8 +323,8 @@ export default function AdminDashboard() {
                           <Field key={key} label={label}>
                             <input
                               className={input}
-                              type="number"
-                              min="0"
+                              type='number'
+                              min='0'
                               step={divisor === 100 ? "0.01" : "1"}
                               value={
                                 policy[key] === null
@@ -339,9 +347,9 @@ export default function AdminDashboard() {
                           </Field>
                         ))}
                       </div>
-                      <label className="mt-5 flex gap-3 text-sm">
+                      <label className='mt-5 flex gap-3 text-sm'>
                         <input
-                          type="checkbox"
+                          type='checkbox'
                           checked={policy.renewalCommissions}
                           onChange={(e) =>
                             setPolicy({
@@ -352,23 +360,23 @@ export default function AdminDashboard() {
                         />
                         Enable commissions on future customers’ renewals
                       </label>
-                      <label className="mt-4 flex gap-3 text-sm">
+                      <label className='mt-4 flex gap-3 text-sm'>
                         <input
-                          type="checkbox"
+                          type='checkbox'
                           checked={maintenance}
                           onChange={(e) => setMaintenance(e.target.checked)}
                         />
                         Pause new checkouts for maintenance
                       </label>
-                      <label className="mt-4 flex gap-3 text-sm">
+                      <label className='mt-4 flex gap-3 text-sm'>
                         <input
-                          type="checkbox"
+                          type='checkbox'
                           checked={trialEnabled}
                           onChange={(e) => setTrialEnabled(e.target.checked)}
                         />
                         Give new signups a free 14-day trial
                       </label>
-                      <p className="mt-4 text-xs text-slate-500">
+                      <p className='mt-4 text-xs text-slate-500'>
                         Pricing and referral changes apply to new orders.
                         Turning the trial off stops new trial grants; active
                         trials keep their original expiry date.
@@ -389,18 +397,18 @@ export default function AdminDashboard() {
                         Review settings change
                       </button>
                     </Card>
-                    <Card title="Publish a new price version">
-                      <div className="mb-6 grid gap-3 sm:grid-cols-2">
+                    <Card title='Publish a new price version'>
+                      <div className='mb-6 grid gap-3 sm:grid-cols-2'>
                         {overview.plans.map((item) => (
                           <div
                             key={item.key}
-                            className="rounded-xl bg-slate-50 p-4 text-sm"
+                            className='rounded-xl bg-slate-50 p-4 text-sm'
                           >
                             <strong>{item.label}</strong>
-                            <p className="mt-1">
+                            <p className='mt-1'>
                               {money(item.amount)} · version {item.version}
                             </p>
-                            <p className="mt-1 text-xs text-slate-500">
+                            <p className='mt-1 text-xs text-slate-500'>
                               Customer pays{" "}
                               {money(withVat(item.amount, vatBps).total)} incl.{" "}
                               {vatLabel(vatBps)}
@@ -408,8 +416,8 @@ export default function AdminDashboard() {
                           </div>
                         ))}
                       </div>
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <Field label="Billing period">
+                      <div className='grid gap-4 sm:grid-cols-2'>
+                        <Field label='Billing period'>
                           <select
                             className={input}
                             value={plan.key}
@@ -431,12 +439,12 @@ export default function AdminDashboard() {
                             ))}
                           </select>
                         </Field>
-                        <Field label="Full period price (₦)">
+                        <Field label='Full period price (₦)'>
                           <input
                             className={input}
-                            type="number"
-                            min="1"
-                            step="0.01"
+                            type='number'
+                            min='1'
+                            step='0.01'
                             value={plan.amount / 100}
                             onChange={(e) =>
                               setPlan({
@@ -448,11 +456,11 @@ export default function AdminDashboard() {
                             }
                           />
                         </Field>
-                        <Field label="Effective from">
-                          <div className="flex gap-2">
+                        <Field label='Effective from'>
+                          <div className='flex gap-2'>
                             <input
                               className={input}
-                              type="datetime-local"
+                              type='datetime-local'
                               value={plan.effectiveAt}
                               onChange={(e) =>
                                 setPlan({
@@ -462,7 +470,7 @@ export default function AdminDashboard() {
                               }
                             />
                             <button
-                              type="button"
+                              type='button'
                               className={secondary}
                               onClick={() =>
                                 setPlan({ ...plan, effectiveAt: localNow() })
@@ -479,7 +487,7 @@ export default function AdminDashboard() {
                           <Field label={label} key={key}>
                             <input
                               className={input}
-                              placeholder="PLN_…"
+                              placeholder='PLN_…'
                               value={plan[key]}
                               onChange={(e) =>
                                 setPlan({ ...plan, [key]: e.target.value })
@@ -488,7 +496,7 @@ export default function AdminDashboard() {
                           </Field>
                         ))}
                       </div>
-                      <p className="mt-4 text-xs leading-6 text-slate-500">
+                      <p className='mt-4 text-xs leading-6 text-slate-500'>
                         Enter the price before VAT. For automatic renewal, the
                         Paystack plan amount must include VAT:{" "}
                         <strong>
@@ -531,7 +539,7 @@ export default function AdminDashboard() {
                 {!["overview", "settings", "content"].includes(section) && (
                   <Card title={sections.find(([key]) => key === section)?.[1]}>
                     <form
-                      className="mb-5 flex gap-2"
+                      className='mb-5 flex gap-2'
                       onSubmit={(e) => {
                         e.preventDefault();
                         setPage(1);
@@ -539,7 +547,7 @@ export default function AdminDashboard() {
                       }}
                     >
                       <input
-                        aria-label="Search records"
+                        aria-label='Search records'
                         className={input}
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
@@ -553,27 +561,38 @@ export default function AdminDashboard() {
                       />
                       <button className={secondary}>Search</button>
                       <button
-                        type="button"
+                        type='button'
                         className={secondary}
                         onClick={exportRows}
                       >
                         Export page
                       </button>
                     </form>
-                    <div className="space-y-3">
+                    <div className='space-y-3'>
                       {!rows.length && (
-                        <p className="py-10 text-center text-slate-500">
+                        <p className='py-10 text-center text-slate-500'>
                           No records to show.
                         </p>
                       )}
                       {rows.map((row) => (
                         <article
                           key={row._id}
-                          className="rounded-xl border border-slate-200 p-4"
+                          className='rounded-xl border border-slate-200 p-4'
                         >
-                          <div className="flex flex-wrap justify-between gap-3">
-                            <div className="min-w-0">
-                              <h3 className="break-all font-semibold">
+                          <div className='flex flex-wrap justify-between gap-3'>
+                            <div className='min-w-0'>
+                              <h3 className='break-all font-semibold'>
+                                {row.subscriberName ||
+                                  row.name ||
+                                  row.email ||
+                                  row.reference ||
+                                  row.type ||
+                                  row.action ||
+                                  row.plan?.label ||
+                                  `Record ${String(row._id).slice(-8)}`}
+                              </h3>
+
+                              <h3 className='break-all font-semibold'>
                                 {row.name ||
                                   row.email ||
                                   row.reference ||
@@ -582,14 +601,22 @@ export default function AdminDashboard() {
                                   row.plan?.label ||
                                   `Record ${String(row._id).slice(-8)}`}
                               </h3>
-                              <p className="mt-1 break-all text-xs text-slate-500">
+                              <p className='mt-1 break-all text-xs text-slate-500'>
+                                {row.subscriberEmail ||
+                                  row.email ||
+                                  row.workspaceId ||
+                                  row.ownerId ||
+                                  row.resource ||
+                                  row._id}
+                              </p>
+                              <p className='mt-1 break-all text-xs text-slate-500'>
                                 {row.email ||
                                   row.workspaceId ||
                                   row.ownerId ||
                                   row.resource ||
                                   row._id}
                               </p>
-                              <p className="mt-2 text-xs text-slate-500">
+                              <p className='mt-2 text-xs text-slate-500'>
                                 <DateText value={row.createdAt} /> ·{" "}
                                 {row.state ||
                                   row.status ||
@@ -607,17 +634,17 @@ export default function AdminDashboard() {
                                 )}
                               </p>
                               {row.reason && (
-                                <p className="mt-2 text-sm text-slate-600">
+                                <p className='mt-2 text-sm text-slate-600'>
                                   {row.reason}
                                 </p>
                               )}
                               {row.error && (
-                                <p className="mt-2 text-sm text-red-700">
+                                <p className='mt-2 text-sm text-red-700'>
                                   {row.error}
                                 </p>
                               )}
                             </div>
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className='flex flex-wrap items-center gap-2'>
                               {section === "users" && superadmin && (
                                 <>
                                   <button
@@ -691,6 +718,22 @@ export default function AdminDashboard() {
                               )}
                               {section === "subscriptions" && finance && (
                                 <>
+                                  <button
+                                    className={secondary}
+                                    onClick={() => {
+                                      const due = new Date();
+                                      due.setDate(due.getDate() + 7);
+                                      choose({
+                                        action: "invoice",
+                                        id: String(row.workspaceId),
+                                        amount: row.plan?.amount || 300000,
+                                        description: `${row.plan?.label || "Subscription"} subscription`,
+                                        dueAt: due.toISOString().slice(0, 10),
+                                      });
+                                    }}
+                                  >
+                                    Generate invoice
+                                  </button>
                                   <button
                                     className={secondary}
                                     onClick={() =>
@@ -776,7 +819,7 @@ export default function AdminDashboard() {
                         </article>
                       ))}
                     </div>
-                    <div className="mt-5 flex items-center justify-between text-sm">
+                    <div className='mt-5 flex items-center justify-between text-sm'>
                       <button
                         className={secondary}
                         disabled={page === 1}
@@ -802,95 +845,145 @@ export default function AdminDashboard() {
           )}
           {action && (
             <div ref={reviewRef}>
-            <Card title="Review and authorize">
-              <form className="space-y-4" onSubmit={submit}>
-                <p className="text-sm text-slate-600">
-                  {action.action.replaceAll("-", " ")}
-                  {action.amount !== undefined
-                    ? ` · ${money(action.amount)}`
-                    : ""}
-                  . This action will be added to the audit trail.
-                </p>
-                {action.action === "role" && (
-                  <Field label="Administrator role">
-                    <select
+              <Card title='Review and authorize'>
+                <form className='space-y-4' onSubmit={submit}>
+                  <p className='text-sm text-slate-600'>
+                    {action.action.replaceAll("-", " ")}
+                    {action.amount !== undefined
+                      ? ` · ${money(action.amount)}`
+                      : ""}
+                    . This action will be added to the audit trail.
+                  </p>
+                  {action.action === "role" && (
+                    <Field label='Administrator role'>
+                      <select
+                        className={input}
+                        value={action.value}
+                        onChange={(e) =>
+                          setAction({ ...action, value: e.target.value })
+                        }
+                      >
+                        {[
+                          "none",
+                          "superadmin",
+                          "finance",
+                          "support",
+                          "analyst",
+                        ].map((role) => (
+                          <option key={role}>{role}</option>
+                        ))}
+                      </select>
+                    </Field>
+                  )}
+                  {action.action === "complimentary" && (
+                    <Field label='Access expires'>
+                      <input
+                        type='date'
+                        className={input}
+                        required
+                        value={action.until}
+                        onChange={(e) =>
+                          setAction({ ...action, until: e.target.value })
+                        }
+                      />
+                    </Field>
+                  )}
+                  {action.action === "reconcile-subscription" && (
+                    <Field label='Paystack subscription code'>
+                      <input
+                        className={input}
+                        required
+                        value={action.providerCode}
+                        onChange={(e) =>
+                          setAction({ ...action, providerCode: e.target.value })
+                        }
+                      />
+                    </Field>
+                  )}
+                  {action.action === "invoice" && (
+                    <>
+                      <Field label='Invoice description'>
+                        <input
+                          className={input}
+                          required
+                          maxLength={300}
+                          value={action.description}
+                          onChange={(e) =>
+                            setAction({
+                              ...action,
+                              description: e.target.value,
+                            })
+                          }
+                        />
+                      </Field>
+                      <Field label='Amount (₦)'>
+                        <input
+                          className={input}
+                          type='number'
+                          min='1'
+                          max='1000000'
+                          step='0.01'
+                          required
+                          value={action.amount / 100}
+                          onChange={(e) =>
+                            setAction({
+                              ...action,
+                              amount: Math.round(Number(e.target.value) * 100),
+                            })
+                          }
+                        />
+                      </Field>
+                      <Field label='Due date'>
+                        <input
+                          className={input}
+                          type='date'
+                          required
+                          value={action.dueAt}
+                          onChange={(e) =>
+                            setAction({ ...action, dueAt: e.target.value })
+                          }
+                        />
+                      </Field>
+                      <p className='text-xs text-slate-500'>
+                        The invoice will be emailed to the subscriber with a
+                        private link to view and print it as a PDF.
+                      </p>
+                    </>
+                  )}
+                  <Field label='Reason'>
+                    <textarea
                       className={input}
-                      value={action.value}
-                      onChange={(e) =>
-                        setAction({ ...action, value: e.target.value })
-                      }
+                      required
+                      minLength={5}
+                      maxLength={500}
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                  </Field>
+                  <Field label='Your administrator password'>
+                    <input
+                      type='password'
+                      autoComplete='current-password'
+                      className={input}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </Field>
+                  <div className='flex gap-3'>
+                    <button disabled={busy} className={button}>
+                      {busy ? "Processing…" : "Confirm action"}
+                    </button>
+                    <button
+                      className={secondary}
+                      type='button'
+                      onClick={() => setAction(null)}
                     >
-                      {[
-                        "none",
-                        "superadmin",
-                        "finance",
-                        "support",
-                        "analyst",
-                      ].map((role) => (
-                        <option key={role}>{role}</option>
-                      ))}
-                    </select>
-                  </Field>
-                )}
-                {action.action === "complimentary" && (
-                  <Field label="Access expires">
-                    <input
-                      type="date"
-                      className={input}
-                      required
-                      value={action.until}
-                      onChange={(e) =>
-                        setAction({ ...action, until: e.target.value })
-                      }
-                    />
-                  </Field>
-                )}
-                {action.action === "reconcile-subscription" && (
-                  <Field label="Paystack subscription code">
-                    <input
-                      className={input}
-                      required
-                      value={action.providerCode}
-                      onChange={(e) =>
-                        setAction({ ...action, providerCode: e.target.value })
-                      }
-                    />
-                  </Field>
-                )}
-                <Field label="Reason">
-                  <textarea
-                    className={input}
-                    required
-                    minLength={5}
-                    maxLength={500}
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                  />
-                </Field>
-                <Field label="Your administrator password">
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    className={input}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </Field>
-                <div className="flex gap-3">
-                  <button disabled={busy} className={button}>
-                    {busy ? "Processing…" : "Confirm action"}
-                  </button>
-                  <button
-                    className={secondary}
-                    type="button"
-                    onClick={() => setAction(null)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            </Card>
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              </Card>
             </div>
           )}
         </main>

@@ -12,6 +12,7 @@ import {
   PlanVersion,
   BillingSettings,
   AuditLog,
+  Invoice,
 } from "@/app/models/Billing";
 import {
   requireAdmin,
@@ -34,6 +35,8 @@ import { PLANS } from "@/lib/billing-rules";
 import SiteContent from "@/app/models/SiteContent";
 import { getSiteContent } from "@/app/lib/site-content";
 import { normalizeSiteContent } from "@/lib/site-content";
+import crypto from "node:crypto";
+import { Resend } from "resend";
 const resources = {
   users: User,
   workspaces: Workspace,
@@ -146,6 +149,32 @@ export async function GET(request) {
       .skip((page - 1) * 25)
       .limit(25)
       .lean();
+
+    // Attach subscriber details so the admin UI can show names instead of IDs.
+    if (resource === "subscriptions") {
+      const workspaces = await Workspace.find({
+        _id: { $in: records.map((r) => r.workspaceId).filter(Boolean) },
+      })
+        .select("name ownerId")
+        .lean();
+      const owners = await User.find({
+        _id: { $in: workspaces.map((w) => w.ownerId).filter(Boolean) },
+      })
+        .select("name email")
+        .lean();
+
+      const workspaceById = new Map(workspaces.map((w) => [String(w._id), w]));
+      const ownerById = new Map(owners.map((u) => [String(u._id), u]));
+
+      for (const record of records) {
+        const workspace = workspaceById.get(String(record.workspaceId));
+        const owner = workspace && ownerById.get(String(workspace.ownerId));
+        record.workspaceName = workspace?.name || "";
+        record.subscriberName = owner?.name || "";
+        record.subscriberEmail = owner?.email || "";
+      }
+    }
+
     return Response.json({
       records,
       page,
@@ -412,6 +441,84 @@ export async function POST(request) {
           { session },
         );
       });
+    } else if (body.action === "invoice") {
+      if (!mongoose.isValidObjectId(body.id))
+        throw new BillingError("Select a valid subscriber.");
+      if (
+        typeof body.description !== "string" ||
+        !body.description.trim() ||
+        body.description.trim().length > 300 ||
+        !Number.isSafeInteger(body.amount) ||
+        body.amount < 100 ||
+        body.amount > 100000000
+      )
+        throw new BillingError(
+          "Enter a description and an amount from ₦1 to ₦1,000,000.",
+        );
+      const dueAt = new Date(body.dueAt);
+      if (!Number.isFinite(dueAt.getTime()))
+        throw new BillingError("Choose a valid invoice due date.");
+      const workspace = await Workspace.findById(body.id).lean();
+      if (!workspace)
+        throw new BillingError("Subscriber workspace not found.", 404);
+      const recipient = await User.findById(workspace.ownerId)
+        .select("name email")
+        .lean();
+      if (!recipient?.email)
+        throw new BillingError("Subscriber email not found.", 404);
+      const appUrl = (
+        process.env.NEXT_PUBLIC_APP_URL ||
+        process.env.QR_PUBLIC_ORIGIN ||
+        ""
+      )
+        .trim()
+        .replace(/\/$/, "");
+      const resendKey = process.env.RESEND_API_KEY;
+      const from = process.env.RESEND_FROM?.trim();
+      if (!appUrl || !resendKey || !from)
+        throw new BillingError(
+          "Invoice email configuration is incomplete.",
+          503,
+        );
+      const token = crypto.randomBytes(32).toString("hex");
+      const number = `INV-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+      const invoice = await Invoice.create({
+        workspaceId: workspace._id,
+        userId: recipient._id,
+        mode,
+        number,
+        tokenHash: crypto.createHash("sha256").update(token).digest("hex"),
+        description: body.description.trim(),
+        amount: body.amount,
+        dueAt,
+        issuedBy: actor._id,
+      });
+      const invoiceUrl = `${appUrl}/api/billing/invoice/${token}`;
+      try {
+        const { error } = await new Resend(resendKey).emails.send({
+          from,
+          to: [recipient.email],
+          subject: `Invoice ${number} from Smart QR`,
+          text: `Hi ${recipient.name},\n\nYour invoice ${number} for ${body.description.trim()} is ready. Amount: ${new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(body.amount / 100)}. Due: ${dueAt.toLocaleDateString("en-NG", { dateStyle: "long" })}.\n\nView and print your invoice: ${invoiceUrl}`,
+          html: `<p>Hi ${String(recipient.name || "there").replace(/[&<>"']/g, "")},</p><p>Your invoice <strong>${number}</strong> is ready.</p><p>${body.description.trim().replace(/[&<>"']/g, "")}</p><p>Amount: <strong>${new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(body.amount / 100)}</strong><br>Due: ${dueAt.toLocaleDateString("en-NG", { dateStyle: "long" })}</p><p><a href="${invoiceUrl}">View and print invoice</a></p>`,
+        });
+        if (error) throw new Error(error.message);
+      } catch (error) {
+        await Invoice.deleteOne({ _id: invoice._id });
+        console.error("Invoice email failed:", error?.message || error);
+        throw new BillingError(
+          "The invoice email could not be sent, so no invoice was issued. Try again later.",
+          503,
+        );
+      }
+      await audit("invoice.issue", invoice._id, null, {
+        workspaceId: String(workspace._id),
+        number,
+        amount: body.amount,
+        dueAt,
+        emailSent: true,
+      });
+      return Response.json({ success: true, number, emailSent: true });
     } else if (body.action === "referral-toggle") {
       if (!mongoose.isValidObjectId(body.id) || typeof body.value !== "boolean")
         throw new BillingError("Invalid workspace.");

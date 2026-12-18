@@ -73,6 +73,23 @@ export const SubscriptionReminder = model(
     sentAt: Date,
   },
 );
+export const Invoice = model(
+  "BillingInvoice",
+  {
+    workspaceId: id,
+    userId: id,
+    mode,
+    number: { type: String, required: true, unique: true },
+    tokenHash: { type: String, required: true, unique: true, select: false },
+    description: { type: String, required: true, maxlength: 300 },
+    amount: integer,
+    dueAt: Date,
+    status: { type: String, enum: ["issued", "paid", "void"], default: "issued" },
+    emailStatus: { type: String, enum: ["sent", "failed"], default: "sent" },
+    issuedBy: Schema.Types.ObjectId,
+  },
+  [[{ mode: 1, createdAt: -1 }]],
+);
 export const Order = model(
   "BillingOrder",
   {

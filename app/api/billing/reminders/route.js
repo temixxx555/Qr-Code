@@ -10,6 +10,21 @@ import User from "@/app/models/User";
 import { billingMode } from "@/app/lib/billing/paystack";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const REMINDER_DAYS = new Set([10, 5, 3, 0]);
+
+function lagosDayNumber(date) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return Math.floor(
+    Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day)) /
+      DAY_MS,
+  );
+}
 
 function authorized(request) {
   const expected = process.env.CRON_SECRET;
@@ -52,13 +67,15 @@ async function sendReminder({
   const safeName = escapeHtml(user.name);
   const safePlanName = escapeHtml(planName);
   const expiryDate = formatDate(periodEnd);
-  const dayText = daysLeft === 1 ? "1 day" : `${daysLeft} days`;
-  const subject = `${planName} expires in ${dayText}`;
+  const dayText = daysLeft === 0 ? "today" : `${daysLeft} days`;
+  const subject = daysLeft === 0 ? `${planName} expires today` : `${planName} expires in ${dayText}`;
   const text = [
     `Hi ${user.name},`,
     "",
     `Your ${planName} subscription expires on ${expiryDate}.`,
-    `There ${daysLeft === 1 ? "is" : "are"} ${dayText} left in your subscription.`,
+    daysLeft === 0
+      ? "Your subscription expires today."
+      : `There are ${dayText} left in your subscription.`,
     "Renew your subscription to keep your premium features active.",
     "",
     `Manage your subscription: ${billingUrl}`,
@@ -70,7 +87,7 @@ async function sendReminder({
     to: [user.email],
     subject,
     text,
-    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#0f172a"><div style="padding:28px;border:1px solid #e2e8f0;border-radius:16px"><p style="color:#16a34a;font-weight:700">SMART QR</p><h2>Your subscription expires soon</h2><p>Hi ${safeName},</p><p>Your <strong>${safePlanName}</strong> subscription expires on <strong>${expiryDate}</strong>. There ${daysLeft === 1 ? "is" : "are"} ${dayText} left.</p><p>Renew to keep your premium features active.</p><p><a href="${escapeHtml(billingUrl)}" style="display:inline-block;padding:12px 18px;background:#16a34a;color:white;text-decoration:none;border-radius:8px">Manage subscription</a></p><p style="color:#64748b;font-size:13px">If you have already renewed, you can ignore this reminder.</p></div></div>`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#0f172a"><div style="padding:28px;border:1px solid #e2e8f0;border-radius:16px"><p style="color:#16a34a;font-weight:700">SMART QR</p><h2>${daysLeft === 0 ? "Your subscription expires today" : "Your subscription expires soon"}</h2><p>Hi ${safeName},</p><p>Your <strong>${safePlanName}</strong> subscription expires on <strong>${expiryDate}</strong>. ${daysLeft === 0 ? "It expires today." : `There are ${dayText} left.`}</p><p>Renew to keep your premium features active.</p><p><a href="${escapeHtml(billingUrl)}" style="display:inline-block;padding:12px 18px;background:#16a34a;color:white;text-decoration:none;border-radius:8px">Manage subscription</a></p><p style="color:#64748b;font-size:13px">If you have already renewed, you can ignore this reminder.</p></div></div>`,
   });
   if (error) throw new Error(error.message || "Resend failed to send reminder");
 }
@@ -99,7 +116,8 @@ export async function POST(request) {
   await connectDB();
   await SubscriptionReminder.init();
   const now = new Date();
-  const weekFromNow = new Date(now.getTime() + 7 * DAY_MS);
+  const windowStart = new Date(now.getTime() - DAY_MS);
+  const windowEnd = new Date(now.getTime() + 11 * DAY_MS);
   const mode = billingMode();
   const resend = new Resend(apiKey);
   const billingUrl = `${appUrl}/dashboard/billing`;
@@ -110,7 +128,7 @@ export async function POST(request) {
   const cursor = Subscription.find({
     mode,
     status: "active",
-    paidThrough: { $gt: now, $lte: weekFromNow },
+    paidThrough: { $gte: windowStart, $lte: windowEnd },
   })
     .select("workspaceId paidThrough plan")
     .sort({ paidThrough: 1 })
@@ -118,9 +136,8 @@ export async function POST(request) {
 
   for await (const subscription of cursor) {
     const periodEnd = new Date(subscription.paidThrough);
-    const daysLeft = Math.ceil(
-      (periodEnd.getTime() - now.getTime()) / DAY_MS,
-    );
+    const daysLeft = lagosDayNumber(periodEnd) - lagosDayNumber(now);
+    if (!REMINDER_DAYS.has(daysLeft)) continue;
     const key = `${subscription._id}:${periodEnd.toISOString()}:${daysLeft}`;
     let claim;
     try {

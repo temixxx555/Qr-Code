@@ -49,7 +49,46 @@ export async function PATCH(request) {
   try {
     const { user, response } = await actionContext();
     if (response) return response;
-    const { ids, folderId: destination } = await request.json();
+    const body = await request.json();
+    if (body.action === "status") {
+      const { ids, status } = body;
+      if (!validIds(ids) || !["active", "paused"].includes(status))
+        return Response.json(
+          { message: "Select up to 1,000 QR codes and choose active or paused." },
+          { status: 400 },
+        );
+      const ownedCount = await QRCode.countDocuments({
+        _id: { $in: ids },
+        userId: user.userId,
+      });
+      if (ownedCount !== ids.length)
+        return Response.json(
+          { message: "One or more selected QR codes were not found." },
+          { status: 404 },
+        );
+      await QRCode.updateMany(
+        { _id: { $in: ids }, userId: user.userId },
+        { $set: { status } },
+      );
+      return Response.json({ success: true, updatedCount: ids.length, status });
+    }
+    if (body.action === "folder-status") {
+      const { folderId, status } = body;
+      if (
+        typeof folderId !== "string" ||
+        !mongoose.isValidObjectId(folderId) ||
+        !["active", "paused"].includes(status)
+      )
+        return Response.json({ message: "Choose a valid folder and status." }, { status: 400 });
+      if (!(await Folder.exists({ _id: folderId, userId: user.userId })))
+        return Response.json({ message: "Folder not found." }, { status: 404 });
+      const result = await QRCode.updateMany(
+        { folderId, userId: user.userId },
+        { $set: { status } },
+      );
+      return Response.json({ success: true, updatedCount: result.modifiedCount, status });
+    }
+    const { ids, folderId: destination } = body;
     if (!validIds(ids))
       return Response.json(
         { message: "Select between 1 and 1,000 unique QR codes." },

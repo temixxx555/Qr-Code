@@ -370,6 +370,51 @@ export default function Page() {
     }
   }
 
+  async function setSelectedStatus(nextStatus) {
+    if (!selectedIds.size || selectedIds.size > 1000 || busy) return;
+    const ids = [...selectedIds];
+    try {
+      setBusy("bulk-status");
+      setError("");
+      setNotice("");
+      await api.patch("/qr/bulk", { action: "status", ids, status: nextStatus });
+      const selected = new Set(ids);
+      setCodes((previous) =>
+        previous.map((code) =>
+          selected.has(code._id) ? { ...code, status: nextStatus } : code,
+        ),
+      );
+      setNotice(`${nextStatus === "paused" ? "Paused" : "Activated"} ${ids.length} selected QR code${ids.length === 1 ? "" : "s"}.`);
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not update the selected QR codes.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function setFolderStatus(nextStatus) {
+    if (!folder || folder === "all" || !folderCodes.length || busy) return;
+    try {
+      setBusy("folder-status");
+      setError("");
+      setNotice("");
+      await api.patch("/qr/bulk", { action: "folder-status", folderId: folder, status: nextStatus });
+      const folderId = folder;
+      setCodes((previous) =>
+        previous.map((code) =>
+          String(code.folderId || "") === folderId
+            ? { ...code, status: nextStatus }
+            : code,
+        ),
+      );
+      setNotice(`${nextStatus === "paused" ? "Paused" : "Activated"} all ${folderCodes.length} QR codes in this folder.`);
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not update the QR codes in this folder.");
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function deleteSelected() {
     if (!selectedIds.size || selectedIds.size > 1000 || busy) return;
     const ids = [...selectedIds];
@@ -622,6 +667,22 @@ export default function Page() {
             </button>
             <button
               type='button'
+              onClick={() => setSelectedStatus("paused")}
+              disabled={!!busy || selectedIds.size > 1000}
+              className='rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50'
+            >
+              {busy === "bulk-status" ? "Updating…" : "Pause selected"}
+            </button>
+            <button
+              type='button'
+              onClick={() => setSelectedStatus("active")}
+              disabled={!!busy || selectedIds.size > 1000}
+              className='rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50'
+            >
+              Activate selected
+            </button>
+            <button
+              type='button'
               onClick={deleteSelected}
               disabled={!!busy || selectedIds.size > 1000}
               className='rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50'
@@ -655,6 +716,22 @@ export default function Page() {
           >
             <Download size={16} />
             {busy === "folder-download" ? "Preparing ZIP…" : "Download folder ZIP"}
+          </button>
+          <button
+            type='button'
+            disabled={!!busy || !folderCodes.length}
+            onClick={() => setFolderStatus("paused")}
+            className='rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50'
+          >
+            {busy === "folder-status" ? "Updating…" : "Pause all"}
+          </button>
+          <button
+            type='button'
+            disabled={!!busy || !folderCodes.length}
+            onClick={() => setFolderStatus("active")}
+            className='rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50'
+          >
+            Activate all
           </button>
         </div>
       )}

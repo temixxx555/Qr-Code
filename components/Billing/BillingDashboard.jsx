@@ -19,6 +19,7 @@ export default function BillingDashboard() {
     ),
     [recurring, setRecurring] = useState(false),
     [quote, setQuote] = useState(null);
+  const [expiryReminder, setExpiryReminder] = useState(null);
   const load = useCallback(async () => {
     const response = await api.get("/billing");
     setData(response.data);
@@ -51,6 +52,25 @@ export default function BillingDashboard() {
       active = false;
     };
   }, [load]);
+  useEffect(() => {
+    const paidThrough = data?.subscription?.paidThrough;
+    if (!paidThrough || data?.isAdmin) return;
+    const lagosDay = (value) => {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Africa/Lagos",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(value);
+      const date = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+      return Math.floor(Date.UTC(+date.year, +date.month - 1, +date.day) / 86400000);
+    };
+    const daysLeft = lagosDay(new Date(paidThrough)) - lagosDay(new Date());
+    if (![10, 5, 3, 0].includes(daysLeft)) return;
+    const key = `smartqr-expiry-reminder:${new Date(paidThrough).toISOString()}:${daysLeft}`;
+    if (window.localStorage.getItem(key)) return;
+    setExpiryReminder({ key, daysLeft, paidThrough });
+  }, [data]);
   async function run(task) {
     setBusy(true);
     setError("");
@@ -108,6 +128,40 @@ export default function BillingDashboard() {
         </Card>
       ) : (
         <>
+          {expiryReminder && (
+            <div className='fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4' role='presentation'>
+              <section
+                role='dialog'
+                aria-modal='true'
+                aria-labelledby='expiry-reminder-title'
+                className='w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl'
+              >
+                <p className='text-sm font-semibold uppercase tracking-wide text-emerald-700'>Subscription reminder</p>
+                <h2 id='expiry-reminder-title' className='mt-2 text-xl font-bold text-slate-900'>
+                  {expiryReminder.daysLeft === 0
+                    ? "Your subscription expires today"
+                    : `Your subscription expires in ${expiryReminder.daysLeft} days`}
+                </h2>
+                <p className='mt-3 text-sm leading-6 text-slate-600'>
+                  Your premium access is set to end on {new Date(expiryReminder.paidThrough).toLocaleDateString("en-NG", { dateStyle: "long" })}. Renew now to keep using your premium features.
+                </p>
+                <div className='mt-5 flex flex-wrap gap-3'>
+                  <Link href='/dashboard/billing#plans' className={button} onClick={() => {
+                    window.localStorage.setItem(expiryReminder.key, "1");
+                    setExpiryReminder(null);
+                  }}>
+                    Manage subscription
+                  </Link>
+                  <button type='button' className={secondary} onClick={() => {
+                    window.localStorage.setItem(expiryReminder.key, "1");
+                    setExpiryReminder(null);
+                  }}>
+                    Remind me later
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
           {data.mode === "test" && (
             <Notice>
               Test environment — these payments and earnings have no cash value.
@@ -196,7 +250,7 @@ export default function BillingDashboard() {
               </div>}
             </div>
           </Card>
-          {!data.isAdmin && <div className='grid gap-6 lg:grid-cols-[1fr_320px]'>
+          {!data.isAdmin && <div id='plans' className='grid gap-6 lg:grid-cols-[1fr_320px]'>
             <Card title='Choose your Premium billing period'>
               <p className='mb-5 text-sm text-slate-500'>
                 One payment for the full period. Same prices for Personal and

@@ -236,7 +236,7 @@ export async function processEvent(id) {
       $set: { leaseUntil: new Date(Date.now() + 120000), status: "processing" },
       $inc: { attempts: 1 },
     },
-    { new: true },
+    { returnDocument: "after" },
   ).select("+payload");
   if (!event) return;
   try {

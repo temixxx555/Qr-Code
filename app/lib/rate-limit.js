@@ -13,7 +13,7 @@ export async function allowAttempt(key, maximum = 10, windowMs = 900000) {
       $inc: { count: 1 },
       $setOnInsert: { expiresAt: new Date((bucket + 1) * windowMs) },
     },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: "after" },
   );
   return row.count <= maximum;
 }

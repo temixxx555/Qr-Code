@@ -371,7 +371,7 @@ export async function scheduleRenewal(orderId, mode) {
       cancelAtPeriodEnd: false,
     },
     { renewalState: "creating" },
-    { new: true },
+    { returnDocument: "after" },
   );
   if (!claimed) return;
   try {
@@ -428,7 +428,7 @@ export async function recoverRenewal(row, mode) {
       cancelAtPeriodEnd: false,
     },
     { renewalState: "uncertain" },
-    { new: true },
+    { returnDocument: "after" },
   );
   if (!stuck?.renewalOrder || !/^PLN_/i.test(stuck.plan?.providerPlan || ""))
     return;

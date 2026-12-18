@@ -108,7 +108,7 @@ export async function POST(request) {
               },
             },
           },
-          { upsert: true, new: true },
+          { upsert: true, returnDocument: "after" },
         );
         await processEvent(event._id);
       }

@@ -75,7 +75,7 @@ export async function PATCH(request) {
     const folder = await Folder.findOneAndUpdate(
       { _id: id, userId: u.userId },
       { name: name.trim() },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     );
     if (!folder)
       return Response.json({ message: "Folder not found" }, { status: 404 });

@@ -3,6 +3,7 @@ import { useState } from "react";
 import PhoneMockup from "./PhoneMockup";
 import QrLandingContent from "./QrLandingContent";
 import QrGraphic from "./QrGraphic";
+import { qrLabel } from "@/lib/qr-content";
 export default function QrPhonePreview({
   type,
   content,
@@ -40,7 +41,12 @@ export default function QrPhonePreview({
           <QrLandingContent type={type} content={content} />
         ) : (
           <div className="flex min-h-full flex-col justify-center px-1 py-6">
-            <QrGraphic data={qrUrl} design={design} size={220} />
+            <QrGraphic
+              data={qrUrl}
+              design={design}
+              size={220}
+              label={qrLabel(type, content)}
+            />
             <p className="mt-5 px-5 text-center text-xs text-slate-500">
               Scan with your phone camera
               {type !== "wifi" && ". Saving changes updates the live page."}

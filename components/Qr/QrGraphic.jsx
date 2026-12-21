@@ -2,7 +2,12 @@
 import { useEffect, useRef, useState } from "react";
 import QrFrame from "./QrFrame";
 import { qrOptions, editorDesign } from "@/lib/qr-design";
-export default function QrGraphic({ data, design = {}, size = 230 }) {
+export default function QrGraphic({
+  data,
+  design = {},
+  size = 230,
+  label = "",
+}) {
   const ref = useRef(null);
   const [error, setError] = useState("");
   const options = JSON.stringify(qrOptions(data, design, size));
@@ -41,6 +46,19 @@ export default function QrGraphic({ data, design = {}, size = 230 }) {
         frameText={d.frameText || "Scan me!"}
         qrRef={ref}
       />
+      {label && (
+        <div className='mt-2 flex justify-center'>
+          <span
+            className='max-w-full truncate rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 shadow-sm'
+            style={{
+              maxWidth: size,
+              fontSize: Math.max(10, Math.round(size * 0.058)),
+            }}
+          >
+            {label}
+          </span>
+        </div>
+      )}
       {error && (
         <p role="alert" className="text-sm text-red-600">
           {error}

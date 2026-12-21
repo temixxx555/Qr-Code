@@ -8,7 +8,7 @@ import api from "@/lib/axios";
 import QrGraphic from "@/components/Qr/QrGraphic";
 import FolderManager from "@/components/Qr/FolderManager";
 
-import { QR_TYPES, typeLabel, wifiPayload } from "@/lib/qr-content";
+import { QR_TYPES, typeLabel, wifiPayload, qrLabel } from "@/lib/qr-content";
 
 import { downloadQr, downloadQrFolder } from "@/lib/download-qr";
 
@@ -802,11 +802,21 @@ export default function Page() {
                   {/* QR */}
 
                   <div className='shrink-0 sm:hidden'>
-                    <QrGraphic data={dataFor(c)} design={c.design} size={72} />
+                    <QrGraphic
+                      data={dataFor(c)}
+                      design={c.design}
+                      size={72}
+                      label={qrLabel(c.type, c.content)}
+                    />
                   </div>
 
                   <div className='hidden shrink-0 sm:block'>
-                    <QrGraphic data={dataFor(c)} design={c.design} size={100} />
+                    <QrGraphic
+                      data={dataFor(c)}
+                      design={c.design}
+                      size={100}
+                      label={qrLabel(c.type, c.content)}
+                    />
                   </div>
 
                   {/* INFORMATION */}
@@ -922,6 +932,7 @@ export default function Page() {
                               downloadQr({
                                 data: dataFor(c),
                                 design: c.design,
+                                label: qrLabel(c.type, c.content),
                                 name: c.name,
                                 extension,
                               }),

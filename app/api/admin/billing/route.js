@@ -36,7 +36,11 @@ import SiteContent from "@/app/models/SiteContent";
 import { getSiteContent } from "@/app/lib/site-content";
 import { normalizeSiteContent } from "@/lib/site-content";
 import crypto from "node:crypto";
-import { Resend } from "resend";
+import {
+  newInvoiceToken,
+  invoiceUrlFor,
+  sendInvoiceEmail,
+} from "@/app/lib/billing/invoices";
 const resources = {
   users: User,
   workspaces: Workspace,
@@ -46,6 +50,7 @@ const resources = {
   withdrawals: Withdrawal,
   events: WebhookEvent,
   audit: AuditLog,
+  invoices: Invoice,
 };
 export async function GET(request) {
   try {
@@ -135,6 +140,13 @@ export async function GET(request) {
         filter.name = { $regex: escaped, $options: "i" };
       else if (resource === "orders" || resource === "withdrawals")
         filter.reference = query;
+      else if (resource === "invoices")
+        filter.$or = [
+          { number: { $regex: escaped, $options: "i" } },
+          { customerName: { $regex: escaped, $options: "i" } },
+          { customerEmail: { $regex: escaped, $options: "i" } },
+          { description: { $regex: escaped, $options: "i" } },
+        ];
       else throw new BillingError("Search this view by record ID.");
     }
     const page = Math.max(
@@ -172,6 +184,52 @@ export async function GET(request) {
         record.workspaceName = workspace?.name || "";
         record.subscriberName = owner?.name || "";
         record.subscriberEmail = owner?.email || "";
+      }
+    }
+
+    // Older invoices only stored workspace/user IDs; fill in the recipient
+    // snapshot so the admin UI can show who each invoice belongs to.
+    if (resource === "invoices") {
+      const legacy = records.filter(
+        (r) => (!r.customerEmail || !r.customerName) && (r.workspaceId || r.userId),
+      );
+      if (legacy.length) {
+        const workspaces = await Workspace.find({
+          _id: { $in: legacy.map((r) => r.workspaceId).filter(Boolean) },
+        })
+          .select("name ownerId billingAddress")
+          .lean();
+        const userIds = new Set(
+          legacy.map((r) => r.userId && String(r.userId)).filter(Boolean),
+        );
+        for (const workspace of workspaces)
+          if (workspace.ownerId) userIds.add(String(workspace.ownerId));
+        const users = await User.find({ _id: { $in: [...userIds] } })
+          .select("name email")
+          .lean();
+        const workspaceById = new Map(
+          workspaces.map((w) => [String(w._id), w]),
+        );
+        const userById = new Map(users.map((u) => [String(u._id), u]));
+        for (const record of legacy) {
+          const workspace = record.workspaceId
+            ? workspaceById.get(String(record.workspaceId))
+            : null;
+          const user =
+            userById.get(String(record.userId)) ||
+            (workspace ? userById.get(String(workspace.ownerId)) : null);
+          record.customerName =
+            record.customerName ||
+            workspace?.name ||
+            user?.name ||
+            user?.email ||
+            "Customer";
+          record.customerContact =
+            record.customerContact || user?.name || "";
+          record.customerEmail = record.customerEmail || user?.email || "";
+          record.billingAddress =
+            record.billingAddress || workspace?.billingAddress || "";
+        }
       }
     }
 
@@ -442,8 +500,57 @@ export async function POST(request) {
         );
       });
     } else if (body.action === "invoice") {
-      if (!mongoose.isValidObjectId(body.id))
-        throw new BillingError("Select a valid subscriber.");
+      const hasWorkspace = Boolean(body.id);
+      let workspace = null,
+        recipient = null,
+        customerName,
+        customerContact,
+        customerEmail,
+        billingAddress;
+      if (hasWorkspace) {
+        if (!mongoose.isValidObjectId(body.id))
+          throw new BillingError("Select a valid subscriber.");
+        workspace = await Workspace.findById(body.id).lean();
+        if (!workspace)
+          throw new BillingError("Subscriber workspace not found.", 404);
+        recipient = await User.findById(workspace.ownerId)
+          .select("name email")
+          .lean();
+        if (!recipient?.email)
+          throw new BillingError("Subscriber email not found.", 404);
+        customerName = workspace.name || recipient.name || recipient.email;
+        customerContact = recipient.name || "";
+        customerEmail = recipient.email;
+        billingAddress = workspace.billingAddress || "";
+      } else {
+        customerName =
+          typeof body.customerName === "string" ? body.customerName.trim() : "";
+        customerContact =
+          typeof body.customerContact === "string"
+            ? body.customerContact.trim()
+            : "";
+        customerEmail =
+          typeof body.customerEmail === "string"
+            ? body.customerEmail.trim()
+            : "";
+        billingAddress =
+          typeof body.billingAddress === "string"
+            ? body.billingAddress.trim()
+            : "";
+        if (customerName.length < 2 || customerName.length > 160)
+          throw new BillingError(
+            "Enter the customer or company name (2–160 characters).",
+          );
+        if (
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) ||
+          customerEmail.length > 254
+        )
+          throw new BillingError("Enter a valid customer email address.");
+        if (customerContact.length > 120)
+          throw new BillingError("Contact name is too long.");
+        if (billingAddress.length > 1000)
+          throw new BillingError("Billing address is too long.");
+      }
       if (
         typeof body.description !== "string" ||
         !body.description.trim() ||
@@ -458,67 +565,164 @@ export async function POST(request) {
       const dueAt = new Date(body.dueAt);
       if (!Number.isFinite(dueAt.getTime()))
         throw new BillingError("Choose a valid invoice due date.");
-      const workspace = await Workspace.findById(body.id).lean();
-      if (!workspace)
-        throw new BillingError("Subscriber workspace not found.", 404);
-      const recipient = await User.findById(workspace.ownerId)
-        .select("name email")
-        .lean();
-      if (!recipient?.email)
-        throw new BillingError("Subscriber email not found.", 404);
-      const appUrl = (
-        process.env.NEXT_PUBLIC_APP_URL ||
-        process.env.QR_PUBLIC_ORIGIN ||
-        ""
-      )
-        .trim()
-        .replace(/\/$/, "");
-      const resendKey = process.env.RESEND_API_KEY;
-      const from = process.env.RESEND_FROM?.trim();
-      if (!appUrl || !resendKey || !from)
-        throw new BillingError(
-          "Invoice email configuration is incomplete.",
-          503,
-        );
-      const token = crypto.randomBytes(32).toString("hex");
+      let subtotal = body.amount,
+        vat = 0,
+        vatBps = 0;
+      if (
+        body.vatBps !== undefined ||
+        body.vat !== undefined ||
+        body.subtotal !== undefined
+      ) {
+        if (
+          !Number.isInteger(body.vatBps) ||
+          body.vatBps < 0 ||
+          body.vatBps > 5000 ||
+          !Number.isSafeInteger(body.subtotal) ||
+          body.subtotal < 0 ||
+          !Number.isSafeInteger(body.vat) ||
+          body.vat < 0 ||
+          body.subtotal + body.vat !== body.amount
+        )
+          throw new BillingError("Invalid invoice VAT breakdown.");
+        subtotal = body.subtotal;
+        vat = body.vat;
+        vatBps = body.vatBps;
+      }
+      const { token, tokenHash } = newInvoiceToken();
       const number = `INV-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
       const invoice = await Invoice.create({
-        workspaceId: workspace._id,
-        userId: recipient._id,
+        workspaceId: workspace?._id,
+        userId: recipient?._id,
         mode,
         number,
-        tokenHash: crypto.createHash("sha256").update(token).digest("hex"),
+        tokenHash,
+        customerName,
+        customerContact,
+        customerEmail,
+        billingAddress,
         description: body.description.trim(),
         amount: body.amount,
+        subtotal,
+        vat,
+        vatBps,
         dueAt,
         issuedBy: actor._id,
       });
-      const invoiceUrl = `${appUrl}/api/billing/invoice/${token}`;
+      let invoiceUrl;
       try {
-        const { error } = await new Resend(resendKey).emails.send({
-          from,
-          to: [recipient.email],
-          subject: `Invoice ${number} from Smart QR`,
-          text: `Hi ${recipient.name},\n\nYour invoice ${number} for ${body.description.trim()} is ready. Amount: ${new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(body.amount / 100)}. Due: ${dueAt.toLocaleDateString("en-NG", { dateStyle: "long" })}.\n\nView and print your invoice: ${invoiceUrl}`,
-          html: `<p>Hi ${String(recipient.name || "there").replace(/[&<>"']/g, "")},</p><p>Your invoice <strong>${number}</strong> is ready.</p><p>${body.description.trim().replace(/[&<>"']/g, "")}</p><p>Amount: <strong>${new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(body.amount / 100)}</strong><br>Due: ${dueAt.toLocaleDateString("en-NG", { dateStyle: "long" })}</p><p><a href="${invoiceUrl}">View and print invoice</a></p>`,
-        });
-        if (error) throw new Error(error.message);
+        invoiceUrl = await sendInvoiceEmail(invoice, token);
       } catch (error) {
         await Invoice.deleteOne({ _id: invoice._id });
-        console.error("Invoice email failed:", error?.message || error);
-        throw new BillingError(
-          "The invoice email could not be sent, so no invoice was issued. Try again later.",
-          503,
-        );
+        throw error;
       }
       await audit("invoice.issue", invoice._id, null, {
-        workspaceId: String(workspace._id),
+        workspaceId: workspace ? String(workspace._id) : undefined,
+        customerName,
+        customerEmail,
         number,
         amount: body.amount,
+        vat,
         dueAt,
         emailSent: true,
       });
-      return Response.json({ success: true, number, emailSent: true });
+      return Response.json({
+        success: true,
+        id: invoice._id,
+        number,
+        emailSent: true,
+        url: invoiceUrl,
+      });
+    } else if (
+      ["invoice-resend", "invoice-link", "invoice-status"].includes(
+        body.action,
+      )
+    ) {
+      if (!mongoose.isValidObjectId(body.id))
+        throw new BillingError("Invoice not found.");
+      const invoice = await Invoice.findOne({
+        _id: body.id,
+        mode,
+      }).select("+tokenHash");
+      if (!invoice) throw new BillingError("Invoice not found.", 404);
+      if (body.action === "invoice-status") {
+        if (!["issued", "paid", "void"].includes(body.value))
+          throw new BillingError("Invalid invoice status.");
+        if (invoice.status === body.value)
+          throw new BillingError("Invoice already has that status.");
+        const before = invoice.status;
+        invoice.status = body.value;
+        await invoice.save();
+        await audit(
+          "invoice.status",
+          invoice._id,
+          { status: before },
+          { status: body.value },
+        );
+        return Response.json({ success: true, status: body.value });
+      }
+      if (invoice.status === "void")
+        throw new BillingError("Void invoices cannot be sent.");
+      // Invoices issued before customer snapshots existed only carry IDs.
+      if (!invoice.customerEmail) {
+        const workspace = invoice.workspaceId
+          ? await Workspace.findById(invoice.workspaceId).lean()
+          : null;
+        const user = invoice.userId
+          ? await User.findById(invoice.userId).select("name email").lean()
+          : workspace?.ownerId
+            ? await User.findById(workspace.ownerId)
+                .select("name email")
+                .lean()
+            : null;
+        invoice.customerName =
+          invoice.customerName ||
+          workspace?.name ||
+          user?.name ||
+          user?.email ||
+          "Customer";
+        invoice.customerContact =
+          invoice.customerContact || user?.name || "";
+        invoice.customerEmail = invoice.customerEmail || user?.email || "";
+        invoice.billingAddress =
+          invoice.billingAddress || workspace?.billingAddress || "";
+      }
+      if (!invoice.customerEmail)
+        throw new BillingError("Invoice recipient email not found.", 404);
+      const { token, tokenHash } = newInvoiceToken();
+      const previousHash = invoice.tokenHash;
+      invoice.tokenHash = tokenHash;
+      if (body.action === "invoice-link") {
+        await invoice.save();
+        await audit("invoice.link", invoice._id, null, {
+          number: invoice.number,
+        });
+        return Response.json({
+          success: true,
+          number: invoice.number,
+          url: invoiceUrlFor(token),
+        });
+      }
+      invoice.emailStatus = "sent";
+      await invoice.save();
+      try {
+        await sendInvoiceEmail(invoice, token);
+      } catch (error) {
+        invoice.tokenHash = previousHash;
+        invoice.emailStatus = "failed";
+        await invoice.save();
+        throw error;
+      }
+      await audit("invoice.resend", invoice._id, null, {
+        number: invoice.number,
+        customerEmail: invoice.customerEmail,
+        emailSent: true,
+      });
+      return Response.json({
+        success: true,
+        number: invoice.number,
+        emailSent: true,
+        url: invoiceUrlFor(token),
+      });
     } else if (body.action === "referral-toggle") {
       if (!mongoose.isValidObjectId(body.id) || typeof body.value !== "boolean")
         throw new BillingError("Invalid workspace.");

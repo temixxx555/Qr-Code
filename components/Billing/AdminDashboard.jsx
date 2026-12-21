@@ -10,6 +10,7 @@ const sections = [
   ["users", "People"],
   ["workspaces", "Businesses & referrals"],
   ["subscriptions", "Subscriptions"],
+  ["invoices", "Invoices"],
   ["orders", "Payments"],
   ["commissions", "Commissions"],
   ["withdrawals", "Withdrawals"],
@@ -24,6 +25,39 @@ const localNow = () => {
   now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
   return now.toISOString().slice(0, 16);
 };
+const defaultDueDate = () => {
+  const due = new Date();
+  due.setDate(due.getDate() + 7);
+  return due.toISOString().slice(0, 10);
+};
+const emptyInvoiceForm = () => ({
+  planKey: "monthly",
+  customerName: "",
+  customerContact: "",
+  customerEmail: "",
+  billingAddress: "",
+  description: "",
+  amount: 0,
+  subtotal: 0,
+  vat: 0,
+  vatBps: 0,
+  dueAt: defaultDueDate(),
+});
+function makeInvoiceForm(plans, vatBps) {
+  const form = emptyInvoiceForm();
+  const plan = plans?.find((item) => item.key === form.planKey) || plans?.[0];
+  if (!plan) return form;
+  const charge = withVat(plan.amount, vatBps || 0);
+  return {
+    ...form,
+    planKey: plan.key,
+    description: `${plan.label} Smart QR subscription`,
+    amount: charge.total,
+    subtotal: plan.amount,
+    vat: charge.vat,
+    vatBps: vatBps || 0,
+  };
+}
 export default function AdminDashboard() {
   const [overview, setOverview] = useState(null),
     [section, setSection] = useState("overview"),
@@ -50,6 +84,8 @@ export default function AdminDashboard() {
       testPlanCode: "",
       livePlanCode: "",
     }),
+    [invoiceForm, setInvoiceForm] = useState(emptyInvoiceForm),
+    [invoiceLink, setInvoiceLink] = useState(""),
     [siteContent, setSiteContent] = useState(null);
   const reviewRef = useRef(null);
   const load = useCallback(async () => {
@@ -60,6 +96,14 @@ export default function AdminDashboard() {
     setTrialEnabled(data.settings.trialEnabled);
     setVatBps(data.settings.vatBps);
     setSiteContent(data.siteContent);
+    setInvoiceForm((current) =>
+      current.customerName ||
+      current.customerEmail ||
+      current.description ||
+      current.amount
+        ? current
+        : makeInvoiceForm(data.plans, data.settings.vatBps),
+    );
     setPlan((current) =>
       current.effectiveAt
         ? current
@@ -127,11 +171,24 @@ export default function AdminDashboard() {
       });
       setAction(null);
       setPassword("");
-      setMessage(
-        payload.action === "invoice"
-          ? `Invoice ${result.number} generated${result.emailSent ? " and emailed to the subscriber" : ", but the email could not be sent"}.`
-          : "Operation recorded. Review the updated status below.",
-      );
+      if (payload.action === "invoice") {
+        setMessage(
+          `Invoice ${result.number} generated and emailed to ${payload.customerEmail || "the subscriber"}.`,
+        );
+        setInvoiceLink(result.url || "");
+        if (overview)
+          setInvoiceForm(makeInvoiceForm(overview.plans, vatBps));
+      } else if (payload.action === "invoice-resend") {
+        setMessage(`Invoice ${result.number} emailed again to the customer.`);
+        setInvoiceLink(result.url || "");
+      } else if (payload.action === "invoice-link") {
+        setMessage(`A fresh link was created for invoice ${result.number}.`);
+        setInvoiceLink(result.url || "");
+      } else if (payload.action === "invoice-status") {
+        setMessage(`Invoice ${result.number} marked as ${result.status}.`);
+      } else {
+        setMessage("Operation recorded. Review the updated status below.");
+      }
       await load();
     } catch (e) {
       setError(
@@ -225,6 +282,19 @@ export default function AdminDashboard() {
         <main className='min-w-0 space-y-5'>
           {error && <Notice error>{error}</Notice>}
           {message && <Notice>{message}</Notice>}
+          {invoiceLink && (
+            <Notice>
+              Invoice link:{" "}
+              <a
+                className='break-all font-semibold underline'
+                href={invoiceLink}
+                target='_blank'
+                rel='noreferrer'
+              >
+                {invoiceLink}
+              </a>
+            </Notice>
+          )}
           {overview?.mode === "test" && (
             <Notice>
               Test environment. Financial totals below exclude live payments.
@@ -536,6 +606,206 @@ export default function AdminDashboard() {
                     }
                   />
                 )}
+                {section === "invoices" && finance && (
+                  <Card title='Create an invoice for a customer'>
+                    <form
+                      className='space-y-4'
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        setError("");
+                        choose({
+                          action: "invoice",
+                          customerName: invoiceForm.customerName.trim(),
+                          customerContact: invoiceForm.customerContact.trim(),
+                          customerEmail: invoiceForm.customerEmail.trim(),
+                          billingAddress: invoiceForm.billingAddress.trim(),
+                          description: invoiceForm.description.trim(),
+                          amount: invoiceForm.amount,
+                          subtotal: invoiceForm.subtotal,
+                          vat: invoiceForm.vat,
+                          vatBps: invoiceForm.vatBps,
+                          dueAt: invoiceForm.dueAt,
+                        });
+                      }}
+                    >
+                      <div className='grid gap-4 sm:grid-cols-2'>
+                        <Field label='Customer or company name'>
+                          <input
+                            className={input}
+                            required
+                            maxLength={160}
+                            placeholder='e.g. Acme Ltd'
+                            value={invoiceForm.customerName}
+                            onChange={(e) =>
+                              setInvoiceForm({
+                                ...invoiceForm,
+                                customerName: e.target.value,
+                              })
+                            }
+                          />
+                        </Field>
+                        <Field label='Contact person (optional)'>
+                          <input
+                            className={input}
+                            maxLength={120}
+                            placeholder='e.g. Jane Doe'
+                            value={invoiceForm.customerContact}
+                            onChange={(e) =>
+                              setInvoiceForm({
+                                ...invoiceForm,
+                                customerContact: e.target.value,
+                              })
+                            }
+                          />
+                        </Field>
+                        <Field label='Email address'>
+                          <input
+                            className={input}
+                            type='email'
+                            required
+                            maxLength={254}
+                            placeholder='billing@company.com'
+                            value={invoiceForm.customerEmail}
+                            onChange={(e) =>
+                              setInvoiceForm({
+                                ...invoiceForm,
+                                customerEmail: e.target.value,
+                              })
+                            }
+                          />
+                        </Field>
+                        <Field label='Billing period'>
+                          <select
+                            className={input}
+                            value={invoiceForm.planKey}
+                            onChange={(e) => {
+                              const key = e.target.value;
+                              if (key === "custom") {
+                                setInvoiceForm({
+                                  ...invoiceForm,
+                                  planKey: "custom",
+                                  subtotal: invoiceForm.amount,
+                                  vat: 0,
+                                  vatBps: 0,
+                                });
+                                return;
+                              }
+                              const selected = overview.plans.find(
+                                (item) => item.key === key,
+                              );
+                              if (!selected) return;
+                              const charge = withVat(
+                                selected.amount,
+                                vatBps || 0,
+                              );
+                              setInvoiceForm({
+                                ...invoiceForm,
+                                planKey: key,
+                                description: `${selected.label} Smart QR subscription`,
+                                amount: charge.total,
+                                subtotal: selected.amount,
+                                vat: charge.vat,
+                                vatBps: vatBps || 0,
+                              });
+                            }}
+                          >
+                            {overview.plans.map((item) => (
+                              <option value={item.key} key={item.key}>
+                                {item.label} — {money(item.amount)}
+                              </option>
+                            ))}
+                            <option value='custom'>Custom amount</option>
+                          </select>
+                        </Field>
+                        <Field label='Invoice description'>
+                          <input
+                            className={input}
+                            required
+                            maxLength={300}
+                            placeholder='e.g. Monthly Smart QR subscription'
+                            value={invoiceForm.description}
+                            onChange={(e) =>
+                              setInvoiceForm({
+                                ...invoiceForm,
+                                description: e.target.value,
+                              })
+                            }
+                          />
+                        </Field>
+                        <Field label='Amount (₦)'>
+                          <input
+                            className={input}
+                            type='number'
+                            min='1'
+                            max='1000000'
+                            step='0.01'
+                            required
+                            value={invoiceForm.amount / 100}
+                            onChange={(e) => {
+                              const amount = Math.round(
+                                Number(e.target.value) * 100,
+                              );
+                              setInvoiceForm({
+                                ...invoiceForm,
+                                planKey: "custom",
+                                amount,
+                                subtotal: amount,
+                                vat: 0,
+                                vatBps: 0,
+                              });
+                            }}
+                          />
+                        </Field>
+                        <Field label='Due date'>
+                          <input
+                            className={input}
+                            type='date'
+                            required
+                            value={invoiceForm.dueAt}
+                            onChange={(e) =>
+                              setInvoiceForm({
+                                ...invoiceForm,
+                                dueAt: e.target.value,
+                              })
+                            }
+                          />
+                        </Field>
+                        <Field label='Billing address (optional)'>
+                          <textarea
+                            className={input}
+                            rows={3}
+                            maxLength={1000}
+                            placeholder='Company address shown on the invoice'
+                            value={invoiceForm.billingAddress}
+                            onChange={(e) =>
+                              setInvoiceForm({
+                                ...invoiceForm,
+                                billingAddress: e.target.value,
+                              })
+                            }
+                          />
+                        </Field>
+                      </div>
+                      {invoiceForm.vat > 0 && (
+                        <p className='text-xs leading-6 text-slate-500'>
+                          Plan price {money(invoiceForm.subtotal)} +{" "}
+                          {vatLabel(invoiceForm.vatBps)}{" "}
+                          {money(invoiceForm.vat)} ={" "}
+                          <strong>{money(invoiceForm.amount)}</strong> total.
+                          Editing the amount switches to custom pricing without
+                          a VAT breakdown.
+                        </p>
+                      )}
+                      <p className='text-xs leading-6 text-slate-500'>
+                        The invoice is emailed to the customer with a private
+                        link to view and print it as a PDF. You will review and
+                        confirm it with your administrator password before it is
+                        sent.
+                      </p>
+                      <button className={button}>Review invoice</button>
+                    </form>
+                  </Card>
+                )}
                 {!["overview", "settings", "content"].includes(section) && (
                   <Card title={sections.find(([key]) => key === section)?.[1]}>
                     <form
@@ -556,7 +826,9 @@ export default function AdminDashboard() {
                             ? "Search by name or email"
                             : section === "workspaces"
                               ? "Search workspace name"
-                              : "Search record ID or payment reference"
+                              : section === "invoices"
+                                ? "Search invoice number, customer or email"
+                                : "Search record ID or payment reference"
                         }
                       />
                       <button className={secondary}>Search</button>
@@ -583,8 +855,10 @@ export default function AdminDashboard() {
                             <div className='min-w-0'>
                               <h3 className='break-all font-semibold'>
                                 {row.subscriberName ||
+                                  row.customerName ||
                                   row.name ||
                                   row.email ||
+                                  row.number ||
                                   row.reference ||
                                   row.type ||
                                   row.action ||
@@ -592,30 +866,38 @@ export default function AdminDashboard() {
                                   `Record ${String(row._id).slice(-8)}`}
                               </h3>
 
-                              <h3 className='break-all font-semibold'>
-                                {row.name ||
-                                  row.email ||
-                                  row.reference ||
-                                  row.type ||
-                                  row.action ||
-                                  row.plan?.label ||
-                                  `Record ${String(row._id).slice(-8)}`}
-                              </h3>
+                              {section === "subscriptions" && finance && (
+                                <h3 className='break-all font-semibold'>
+                                  {row.name ||
+                                    row.email ||
+                                    row.reference ||
+                                    row.type ||
+                                    row.action ||
+                                    row.plan?.label ||
+                                    `Record ${String(row._id).slice(-8)}`}
+                                </h3>
+                              )}
                               <p className='mt-1 break-all text-xs text-slate-500'>
                                 {row.subscriberEmail ||
+                                  row.customerEmail ||
                                   row.email ||
                                   row.workspaceId ||
                                   row.ownerId ||
                                   row.resource ||
                                   row._id}
                               </p>
-                              <p className='mt-1 break-all text-xs text-slate-500'>
+                              
+                              
+                              {section === "subscriptions" && finance && (
+                               <p className='mt-1 break-all text-xs text-slate-500'>
                                 {row.email ||
                                   row.workspaceId ||
                                   row.ownerId ||
                                   row.resource ||
                                   row._id}
                               </p>
+                              )}
+                           
                               <p className='mt-2 text-xs text-slate-500'>
                                 <DateText value={row.createdAt} /> ·{" "}
                                 {row.state ||
@@ -623,6 +905,7 @@ export default function AdminDashboard() {
                                   row.adminRole ||
                                   row.type ||
                                   "Recorded"}
+                                {row.number && ` · ${row.number}`}
                                 {row.amount !== undefined &&
                                   ` · ${money(row.amount)}`}
                                 {row.paidThrough && (
@@ -632,6 +915,14 @@ export default function AdminDashboard() {
                                     <DateText value={row.paidThrough} />
                                   </>
                                 )}
+                                {row.dueAt && (
+                                  <>
+                                    {" "}
+                                    · Due <DateText value={row.dueAt} />
+                                  </>
+                                )}
+                                {row.emailStatus &&
+                                  ` · Email ${row.emailStatus}`}
                               </p>
                               {row.reason && (
                                 <p className='mt-2 text-sm text-slate-600'>
@@ -759,6 +1050,83 @@ export default function AdminDashboard() {
                                   </button>
                                 </>
                               )}
+                              {section === "invoices" && finance && (
+                                <>
+                                  {row.status !== "void" && (
+                                    <button
+                                      className={secondary}
+                                      onClick={() =>
+                                        choose({
+                                          action: "invoice-resend",
+                                          id: row._id,
+                                          number: row.number,
+                                        })
+                                      }
+                                    >
+                                      Resend email
+                                    </button>
+                                  )}
+                                  {row.status !== "void" && (
+                                    <button
+                                      className={secondary}
+                                      onClick={() =>
+                                        choose({
+                                          action: "invoice-link",
+                                          id: row._id,
+                                          number: row.number,
+                                        })
+                                      }
+                                    >
+                                      Get link
+                                    </button>
+                                  )}
+                                  {row.status === "issued" && (
+                                    <button
+                                      className={secondary}
+                                      onClick={() =>
+                                        choose({
+                                          action: "invoice-status",
+                                          id: row._id,
+                                          number: row.number,
+                                          value: "paid",
+                                        })
+                                      }
+                                    >
+                                      Mark paid
+                                    </button>
+                                  )}
+                                  {row.status === "paid" && (
+                                    <button
+                                      className={secondary}
+                                      onClick={() =>
+                                        choose({
+                                          action: "invoice-status",
+                                          id: row._id,
+                                          number: row.number,
+                                          value: "issued",
+                                        })
+                                      }
+                                    >
+                                      Mark unpaid
+                                    </button>
+                                  )}
+                                  {row.status !== "void" && (
+                                    <button
+                                      className={secondary}
+                                      onClick={() =>
+                                        choose({
+                                          action: "invoice-status",
+                                          id: row._id,
+                                          number: row.number,
+                                          value: "void",
+                                        })
+                                      }
+                                    >
+                                      Void
+                                    </button>
+                                  )}
+                                </>
+                              )}
                               {section === "events" &&
                                 finance &&
                                 row.status !== "processed" && (
@@ -849,8 +1217,12 @@ export default function AdminDashboard() {
                 <form className='space-y-4' onSubmit={submit}>
                   <p className='text-sm text-slate-600'>
                     {action.action.replaceAll("-", " ")}
+                    {action.number ? ` · ${action.number}` : ""}
                     {action.amount !== undefined
                       ? ` · ${money(action.amount)}`
+                      : ""}
+                    {action.action === "invoice-status" && action.value
+                      ? ` · ${action.value}`
                       : ""}
                     . This action will be added to the audit trail.
                   </p>
@@ -902,6 +1274,66 @@ export default function AdminDashboard() {
                   )}
                   {action.action === "invoice" && (
                     <>
+                      {!action.id && (
+                        <>
+                          <Field label='Customer or company name'>
+                            <input
+                              className={input}
+                              required
+                              maxLength={160}
+                              value={action.customerName || ""}
+                              onChange={(e) =>
+                                setAction({
+                                  ...action,
+                                  customerName: e.target.value,
+                                })
+                              }
+                            />
+                          </Field>
+                          <Field label='Contact person (optional)'>
+                            <input
+                              className={input}
+                              maxLength={120}
+                              value={action.customerContact || ""}
+                              onChange={(e) =>
+                                setAction({
+                                  ...action,
+                                  customerContact: e.target.value,
+                                })
+                              }
+                            />
+                          </Field>
+                          <Field label='Email address'>
+                            <input
+                              className={input}
+                              type='email'
+                              required
+                              maxLength={254}
+                              value={action.customerEmail || ""}
+                              onChange={(e) =>
+                                setAction({
+                                  ...action,
+                                  customerEmail: e.target.value,
+                                })
+                              }
+                            />
+                          </Field>
+                          <Field label='Billing address (optional)'>
+                            <textarea
+                              className={input}
+                              rows={2}
+                              maxLength={1000}
+                              value={action.billingAddress || ""}
+                              onChange={(e) =>
+                                setAction({
+                                  ...action,
+                                  billingAddress: e.target.value,
+                                })
+                              }
+                            />
+                          </Field>
+                        </>
+                      )}
                       <Field label='Invoice description'>
                         <input
                           className={input}
@@ -925,14 +1357,27 @@ export default function AdminDashboard() {
                           step='0.01'
                           required
                           value={action.amount / 100}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const amount = Math.round(
+                              Number(e.target.value) * 100,
+                            );
                             setAction({
                               ...action,
-                              amount: Math.round(Number(e.target.value) * 100),
-                            })
-                          }
+                              amount,
+                              subtotal: amount,
+                              vat: 0,
+                              vatBps: 0,
+                            });
+                          }}
                         />
                       </Field>
+                      {action.vat > 0 && (
+                        <p className='text-xs leading-6 text-slate-500'>
+                          Plan price {money(action.subtotal)} +{" "}
+                          {vatLabel(action.vatBps)} {money(action.vat)} ={" "}
+                          <strong>{money(action.amount)}</strong> total.
+                        </p>
+                      )}
                       <Field label='Due date'>
                         <input
                           className={input}
@@ -945,7 +1390,8 @@ export default function AdminDashboard() {
                         />
                       </Field>
                       <p className='text-xs text-slate-500'>
-                        The invoice will be emailed to the subscriber with a
+                        The invoice will be emailed to{" "}
+                        {action.customerEmail || "the subscriber"} with a
                         private link to view and print it as a PDF.
                       </p>
                     </>

@@ -10,7 +10,7 @@ import QrPhonePreview from "./QrPhonePreview";
 import QrDownload from "./QrDownload";
 import MobilePreview from "./MobilePreview";
 import { Field } from "./types/controls";
-import { validateContent, wifiPayload } from "@/lib/qr-content";
+import { validateContent, wifiPayload, qrLabel } from "@/lib/qr-content";
 import { editorDesign, storedDesign, contrastWarning } from "@/lib/qr-design";
 import { toast } from "sonner";
 
@@ -519,7 +519,12 @@ export default function QrBuilder({ id }) {
             ========================================================= */}
 
         {step === 4 && saved && (
-          <QrDownload qr={saved} data={payload} design={design} />
+          <QrDownload
+            qr={saved}
+            data={payload}
+            design={design}
+            label={qrLabel(type, content)}
+          />
         )}
 
         {/* =========================================================

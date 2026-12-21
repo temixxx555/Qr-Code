@@ -4,7 +4,9 @@ import Link from "next/link";
 import QrGraphic from "./QrGraphic";
 import { downloadQr } from "@/lib/download-qr";
 import { contrastWarning } from "@/lib/qr-design";
-export default function QrDownload({ qr, data, design }) {
+import { qrLabel } from "@/lib/qr-content";
+export default function QrDownload({ qr, data, design, label }) {
+  const qrCaption = label ?? qrLabel(qr.type, qr.content);
   const [extension, setExtension] = useState("png");
   const [size, setSize] = useState(1000);
   const [busy, setBusy] = useState(false);
@@ -13,7 +15,14 @@ export default function QrDownload({ qr, data, design }) {
     setBusy(true);
     setMessage("");
     try {
-      await downloadQr({ data, design, name: qr.name, extension, size });
+      await downloadQr({
+        data,
+        design,
+        label: qrCaption,
+        name: qr.name,
+        extension,
+        size,
+      });
     } catch {
       setMessage(
         "Download failed. Check that your logo URL allows image access, then try again.",
@@ -36,7 +45,7 @@ export default function QrDownload({ qr, data, design }) {
         ✓ Saved to your account
       </span>
       <h2 className="text-2xl font-bold">{qr.name}</h2>
-      <QrGraphic data={data} design={design} />
+      <QrGraphic data={data} design={design} label={qrCaption} />
       <p className="text-sm text-amber-700">{contrastWarning(design)}</p>
       <div className="flex justify-center gap-3">
         <label className="text-sm">
